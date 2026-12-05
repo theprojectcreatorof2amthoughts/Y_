@@ -35,6 +35,13 @@ check_errors() {
         exit 1
     fi
 
+    if ! grep -Eq 'multiple_errors.ysrc:[0-9]+:[0-9]+: error:' "$output" ||
+       ! grep -q ' | ' "$output" ||
+       ! grep -q ' | .*\\^' "$output"; then
+        echo "FAIL: $mode did not show a located source snippet and caret"
+        exit 1
+    fi
+
     echo "PASS: $mode reported $count independent errors"
 }
 
