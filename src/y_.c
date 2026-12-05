@@ -538,8 +538,10 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
         } else if (match_keyword(p, "lpdo")) {
             stmt = new_stmt(S_LPDO, start.line, start.column);
             expect(p, T_LPAREN, "expected '(' after lpdo");
-            stmt->as.for_loop.initializer = parse_typed_declaration(p);
-            expect(p, T_SEMI, "expected ';' after lpdo initializer");
+            if (peek(p)->kind == T_INTEG || peek(p)->kind == T_DECIM) {
+                stmt->as.for_loop.initializer = parse_typed_declaration(p);
+                expect(p, T_SEMI, "expected ';' after lpdo initializer");
+            }
             stmt->as.for_loop.condition = parse_expression(p, 1);
             expect(p, T_SEMI, "expected ';' after lpdo condition");
             Token update_name = *peek(p);
@@ -740,7 +742,8 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 analyze_statements(s->as.loop.body, scope);
                 break;
             case S_LPDO:
-                analyze_statements(s->as.for_loop.initializer, scope);
+                if (s->as.for_loop.initializer)
+                    analyze_statements(s->as.for_loop.initializer, scope);
                 analyze_expression(s->as.for_loop.condition, scope);
                 analyze_statements(s->as.for_loop.body, scope);
                 analyze_statements(s->as.for_loop.update, scope);
@@ -814,6 +817,23 @@ static bool run_source(const char *source, const char *path, Env *env);
 static bool number_value(Value value, double *out, int line) {
     if (value.kind != V_NUMBER) { report_error(line, "expected a number"); return false; }
     *out = value.as.number; return true;
+}
+
+/* Numeric input remains a string, but numeric operators may consume it naturally. */
+static bool numeric_operand(Value value, double *out, int line) {
+    if (value.kind == V_NUMBER) { *out = value.as.number; return true; }
+    if (value.kind == V_STRING) {
+        errno = 0;
+        char *end = NULL;
+        double number = strtod(value.as.string, &end);
+        while (end && isspace((unsigned char)*end)) ++end;
+        if (end != value.as.string && end && *end == '\0' && errno != ERANGE && isfinite(number)) {
+            *out = number;
+            return true;
+        }
+    }
+    report_error(line, "expected a number or a numeric string");
+    return false;
 }
 
 static Value read_input_line(int line) {
@@ -1164,9 +1184,78 @@ static Value call_function(Expr *expr, Env *env) {
     free(args); return nil_value();
 }
 
+static Value interpolate_string(const char *source, Env *env, int line) {
+    const char *scan = source;
+    const char *marker = strstr(scan, "/:");
+    if (!marker) return (Value){ .kind = V_STRING, .as.string = (char *)source };
+
+    size_t capacity = strlen(source) + 32;
+    size_t length = 0;
+    char *result = malloc(capacity);
+    if (!result) { fputs("out of memory\n", stderr); exit(2); }
+
+    while (*scan) {
+        if (scan[0] == '/' && scan[1] == ':') {
+            const char *name_start = scan + 2;
+            const char *end = strstr(name_start, ":/");
+            if (end) {
+                char *name = copy_range(name_start, (size_t)(end - name_start));
+                Value *value = find_value(env, name);
+                if (!value) {
+                    char message[256];
+                    snprintf(message, sizeof(message), "cannot interpolate undefined variable '%s'", name);
+                    report_error_at(line, 1, message);
+                    free(name);
+                    free(result);
+                    return nil_value();
+                }
+                char number[128];
+                const char *insert = number;
+                switch (value->kind) {
+                    case V_STRING: insert = value->as.string; break;
+                    case V_NUMBER:
+                        if (value->as.number == floor(value->as.number))
+                            snprintf(number, sizeof(number), "%.0f", value->as.number);
+                        else snprintf(number, sizeof(number), "%.15g", value->as.number);
+                        break;
+                    case V_BOOL: insert = value->as.boolean ? "yes" : "no"; break;
+                    case V_NIL: insert = "void"; break;
+                    case V_FUNCTION: insert = "<function>"; break;
+                    case V_MEMORY: snprintf(number, sizeof(number), "<memory:%zu>", value->as.memory->size); break;
+                }
+                size_t part = strlen(insert);
+                while (length + part + 1 > capacity) {
+                    capacity *= 2;
+                    char *grown = realloc(result, capacity);
+                    if (!grown) { free(name); free(result); fputs("out of memory\n", stderr); exit(2); }
+                    result = grown;
+                }
+                memcpy(result + length, insert, part);
+                length += part;
+                scan = end + 2;
+                free(name);
+                continue;
+            }
+        }
+        if (length + 2 > capacity) {
+            capacity *= 2;
+            char *grown = realloc(result, capacity);
+            if (!grown) { free(result); fputs("out of memory\n", stderr); exit(2); }
+            result = grown;
+        }
+        result[length++] = *scan++;
+    }
+    result[length] = '\0';
+    return (Value){ .kind = V_STRING, .as.string = result };
+}
+
 static Value evaluate(Expr *expr, Env *env) {
     if (!expr || failed) return nil_value();
-    if (expr->kind == E_VALUE) return expr->as.value;
+    if (expr->kind == E_VALUE) {
+        if (expr->as.value.kind == V_STRING)
+            return interpolate_string(expr->as.value.as.string, env, expr->line);
+        return expr->as.value;
+    }
     if (expr->kind == E_VARIABLE) {
         Value *value = find_value(env, expr->as.name);
         if (!value) { report_error_at(expr->line, expr->column, "use of an undefined variable"); return nil_value(); }
@@ -1208,7 +1297,7 @@ static Value evaluate(Expr *expr, Env *env) {
     if (strcmp(op, "..") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
         size_t a_len = strlen(left.as.string), b_len = strlen(right.as.string);
         char *joined = malloc(a_len + b_len + 1);
-        if (!joined) { fputs("out of memory\\n", stderr); exit(2); }
+        if (!joined) { fputs("out of memory\n", stderr); exit(2); }
         memcpy(joined, left.as.string, a_len);
         memcpy(joined + a_len, right.as.string, b_len + 1);
         return (Value){ .kind = V_STRING, .as.string = joined };
@@ -1219,7 +1308,7 @@ static Value evaluate(Expr *expr, Env *env) {
         return (Value){ .kind = V_STRING, .as.string = joined };
     }
     double a, b;
-    if (!number_value(left, &a, expr->line) || !number_value(right, &b, expr->line)) return nil_value();
+    if (!numeric_operand(left, &a, expr->line) || !numeric_operand(right, &b, expr->line)) return nil_value();
     if (strcmp(op, "<") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a < b };
     if (strcmp(op, "<=") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a <= b };
     if (strcmp(op, ">") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a > b };
@@ -1356,8 +1445,10 @@ static Result execute(Stmt *stmt, Env *env) {
             break;
         }
         case S_LPDO: {
-            Result initialized = execute(stmt->as.for_loop.initializer, env);
-            if (initialized.returned) return initialized;
+            if (stmt->as.for_loop.initializer) {
+                Result initialized = execute(stmt->as.for_loop.initializer, env);
+                if (initialized.returned) return initialized;
+            }
             size_t iterations = 0;
             while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed) {
                 if (++iterations > 1000000) {

@@ -46,7 +46,7 @@ lpdo(!#integ t == 4; t < r; t+)
 done
 ```
 
-`lpdo(initializer; condition; update)` runs its initializer once, checks the condition before each iteration, and applies the update after each completed body. The update shorthand `t+` adds one; `t-` subtracts one. The body closes with `done`, and `escape` exits the loop. Like `repeatwhile`, `lpdo` has a one-million-iteration safety limit. Use `t+` with an increasing condition such as `t < r`, or `t-` with a decreasing condition such as `t > 0`.
+`lpdo(initializer; condition; update)` runs its typed initializer once, checks the condition before each iteration, and applies the update after each completed body. To loop over a variable that already exists, omit the initializer: `lpdo(condition; update)`. The update shorthand `t+` adds one; `t-` subtracts one. The body closes with `done`, and `escape` exits the loop. Like `repeatwhile`, `lpdo` has a one-million-iteration safety limit. Use `t+` with an increasing condition such as `t < r`, or `t-` with a decreasing condition such as `t > 0`. Numeric comparisons and arithmetic accept numeric strings (including text returned by `!#inptype`); the original variable remains a string until an arithmetic update assigns a number.
 
 ## Operators
 
@@ -90,11 +90,11 @@ stash first_byte = memread(!$bytes, 0)
 
 ### Header Library Y (`.hly`) and Adequits (`.yaq`)\n\n`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.\n\nAn **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.\n\n## Reading input
 
-Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. An empty prompt reads input without displaying anything:
+Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
 
 ```y_
 stash username = !#inptype("")
-writescrn >^ "Hello, " + username
+writescrn >^ "Hello, /:username:/"
 ```
 
 The prompt must be a quoted string. End-of-file before any characters are read returns `void`.
