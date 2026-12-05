@@ -2468,6 +2468,131 @@ int y_program_run_source(const char *source, const char *path) {
     return y_program_run_sources(sources, paths, 1, 0);
 }
 
+static bool read_bytecode_record(FILE *file, BytecodeInstruction *instruction,
+                                    Expr **expressions, size_t expression_capacity,
+                                    Stmt **statements, size_t statement_capacity,
+                                    size_t instruction_count) {
+    unsigned char opcode;
+    uint32_t expr_id, stmt_id;
+    uint64_t target;
+    if (fread(&opcode, 1, 1, file) != 1 ||
+        !read_u32_le(file, &expr_id) || !read_u32_le(file, &stmt_id) ||
+        !read_u64_le(file, &target)) return false;
+    if (opcode > BC_YIELD || target > instruction_count) return false;
+    Expr *expr = NULL;
+    Stmt *stmt = NULL;
+    if (expr_id) {
+        if (expr_id >= expression_capacity || !(expr = expressions[expr_id])) return false;
+    }
+    if (stmt_id) {
+        if (stmt_id >= statement_capacity || !(stmt = statements[stmt_id])) return false;
+    }
+    BytecodeOpcode op = (BytecodeOpcode)opcode;
+    if ((op == BC_JUMP_IF_FALSE && !expr) ||
+        ((op == BC_EXEC_STMT || op == BC_YIELD) && !stmt) ||
+        (op == BC_RETURN && !stmt) ||
+        (op == BC_EXEC_STMT && expr) ||
+        ((op == BC_JUMP || op == BC_JUMP_IF_FALSE) && stmt))
+        return false;
+    instruction->opcode = op;
+    instruction->expression = expr;
+    instruction->statement = stmt;
+    instruction->target = (size_t)target;
+    return true;
+}
+
+static int load_bytecode_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) { fprintf(stderr, "%s: error: %s\\n", path, strerror(errno)); return 1; }
+    unsigned char magic[4];
+    uint64_t source_length, instruction_count;
+    if (fread(magic, 1, 4, file) != 4 || memcmp(magic, "YBC1", 4) != 0 ||
+        !read_u64_le(file, &source_length) || !read_u64_le(file, &instruction_count) ||
+        source_length > 64u * 1024u * 1024u || instruction_count > 10000000u) {
+        fclose(file);
+        fprintf(stderr, "%s: error: invalid or unsupported YBC bytecode header\\n", path);
+        return 2;
+    }
+    char *source = malloc((size_t)source_length + 1);
+    if (!source) { fclose(file); fputs("out of memory\\n", stderr); exit(2); }
+    if (fread(source, 1, (size_t)source_length, file) != source_length) {
+        free(source); fclose(file);
+        fprintf(stderr, "%s: error: truncated YBC source section\\n", path);
+        return 2;
+    }
+    source[source_length] = '\\0';
+    const char *old_path = active_path, *old_source = active_source;
+    active_path = path; active_source = source;
+    failed = false; exception_pending = false; pending_exception = nil_value();
+    check_only = false; next_expr_id = 0; next_stmt_id = 0;
+    Parser parser = { .path = path };
+    tokenize(&parser, source);
+    Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
+    if (!failed && peek(&parser)->kind != T_EOF)
+        report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input in YBC source section");
+    if (!failed) analyze_statements(statements, new_env(NULL));
+    Expr **expressions = calloc((size_t)next_expr_id + 1, sizeof(*expressions));
+    Stmt **statement_map = calloc((size_t)next_stmt_id + 1, sizeof(*statement_map));
+    if (!expressions || !statement_map) { fputs("out of memory\\n", stderr); exit(2); }
+    collect_statement_ids(statements, statement_map, (size_t)next_stmt_id + 1,
+                          expressions, (size_t)next_expr_id + 1);
+    BytecodeProgram *program = calloc(1, sizeof(*program));
+    if (!program) { fputs("out of memory\\n", stderr); exit(2); }
+    program->count = program->capacity = (size_t)instruction_count;
+    program->instructions = calloc(program->count ? program->count : 1, sizeof(*program->instructions));
+    if (!program->instructions) { fputs("out of memory\\n", stderr); exit(2); }
+    bool valid = !failed;
+    for (size_t i = 0; i < program->count && valid; ++i)
+        valid = read_bytecode_record(file, &program->instructions[i], expressions,
+                    (size_t)next_expr_id + 1, statement_map,
+                    (size_t)next_stmt_id + 1, program->count);
+    if (valid && fgetc(file) != EOF) valid = false;
+    if (ferror(file)) valid = false;
+    fclose(file);
+    if (!valid && !failed) {
+        fprintf(stderr, "%s: error: malformed YBC instruction stream\\n", path);
+        failed = true;
+    }
+    if (!failed) (void)execute_bytecode(program, new_env(NULL));
+    if (exception_pending && !failed) {
+        fputs("uncaught exception: ", stderr);
+        write_value(stderr, pending_exception);
+        fputc('\\n', stderr);
+        report_error_at(1, 1, "uncaught exception");
+        exception_pending = false;
+    }
+    int result = failed ? 1 : 0;
+    free(program->instructions); free(program);
+    free(expressions); free(statement_map); free(source);
+    active_path = old_path; active_source = old_source;
+    return result;
+}
+
+static int compile_bytecode_file(const char *source_path, const char *output_path) {
+    char *source = read_entire_file(source_path, NULL);
+    if (!source) return 1;
+    const char *old_path = active_path, *old_source = active_source;
+    active_path = source_path; active_source = source;
+    failed = false; exception_pending = false; pending_exception = nil_value();
+    check_only = true; next_expr_id = 0; next_stmt_id = 0;
+    Parser parser = { .path = source_path };
+    tokenize(&parser, source);
+    Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
+    if (!failed && peek(&parser)->kind != T_EOF)
+        report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
+    if (!failed) analyze_statements(statements, new_env(NULL));
+    check_only = false;
+    int result = 1;
+    if (!failed) {
+        BytecodeProgram *program = compile_statement_bytecode(statements);
+        result = write_bytecode_file(output_path, source, program) ? 0 : 1;
+        free(program->instructions); free(program);
+    }
+    free(source);
+    active_path = old_path; active_source = old_source;
+    return result;
+}
+
 int y_program_main(int argc, char **argv) {
     Env *globals = new_env(NULL);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
