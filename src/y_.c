@@ -1882,7 +1882,7 @@ static bool run_source(const char *source, const char *path, Env *env) {
     if (!check_only && source_depth == 1 && exception_pending) {
         fputs("uncaught exception: ", stderr);
         write_value(stderr, pending_exception);
-        fputc('\\n', stderr);
+        fputc('\n', stderr);
         report_error_at(1, 1, "uncaught exception");
         exception_pending = false;
     }
