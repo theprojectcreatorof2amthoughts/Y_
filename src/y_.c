@@ -62,7 +62,7 @@ struct Expr {
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
                S_EMBEDDED_INCLUDE, S_ADEQUIT,
-               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK } StmtKind;
+               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY } StmtKind;
 struct Stmt {
     StmtKind kind;
     int line;
@@ -78,10 +78,13 @@ struct Stmt {
         struct { Expr *condition; Stmt *yes, *no; } conditional;
         struct { Expr *condition; Stmt *body; } loop;
         struct { Stmt *initializer; Expr *condition; Stmt *update; Stmt *body; } for_loop;
+        struct { Stmt *body; char *name; Stmt *handler; Stmt *finally_body; } try_stmt;
     } as;
 };
 
 static bool failed;
+static bool exception_pending;
+static Value pending_exception;
 static bool check_only;
 static const char *active_path = "<input>";
 static const char *active_source;
@@ -489,7 +492,9 @@ static void synchronize_parser(Parser *p) {
 
 static Stmt *parse_block(Parser *p, bool stop_at_else) {
     Stmt *head = NULL, **tail = &head;
-    while (peek(p)->kind != T_EOF && !keyword(p, "done") && !(stop_at_else && keyword(p, "else")) && (!failed || check_only)) {
+    while (peek(p)->kind != T_EOF && !keyword(p, "done") &&
+           !(stop_at_else && (keyword(p, "else") || keyword(p, "rescue") || keyword(p, "ensure"))) &&
+           (!failed || check_only)) {
         if (match(p, T_SEMI)) continue;
         size_t before = p->at;
         Stmt *stmt = NULL;
@@ -523,6 +528,26 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
                 expect(p, T_RPAREN, "expected ')' after parameters");
             }
             stmt->as.function.body = parse_block(p, false);
+            expect_keyword(p, "done");
+        } else if (match_keyword(p, "attempt")) {
+            stmt = new_stmt(S_TRY, start.line, start.column);
+            stmt->as.try_stmt.body = parse_block(p, true);
+            if (match_keyword(p, "rescue")) {
+                Token error_name = *peek(p);
+                if (!expect(p, T_NAME, "expected an exception variable after rescue")) {
+                    if (check_only) { synchronize_parser(p); continue; }
+                    break;
+                }
+                stmt->as.try_stmt.name = error_name.text;
+                expect_keyword(p, "doit");
+                stmt->as.try_stmt.handler = parse_block(p, true);
+            }
+            if (match_keyword(p, "ensure")) {
+                expect_keyword(p, "doit");
+                stmt->as.try_stmt.finally_body = parse_block(p, false);
+            } else if (!stmt->as.try_stmt.handler) {
+                report_error_at(start.line, start.column, "attempt requires a rescue or ensure block");
+            }
             expect_keyword(p, "done");
         } else if (match_keyword(p, "when")) {
             stmt = new_stmt(S_IF, start.line, start.column);
@@ -687,7 +712,7 @@ static bool is_builtin_name(const char *name) {
         "upper","lower","contains","startswith","endswith","substring","replace",
         "repeat","reverse","charat","isfinite","isnan","hypot","atan2","radians",
         "degrees","sum","average","clamp","lerp","timeo",
-        "readfile","writefile","appendfile","fileexists"
+        "readfile","writefile","appendfile","fileexists","raise"
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (strcmp(name, names[i]) == 0) return true;
@@ -756,6 +781,16 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 /* Their paths are expressions; imports are not executed by analysis. */
                 analyze_expression(s->as.expression, scope);
                 break;
+            case S_TRY: {
+                analyze_statements(s->as.try_stmt.body, scope);
+                if (s->as.try_stmt.handler) {
+                    Env *handler_scope = new_env(scope);
+                    define_value(handler_scope, s->as.try_stmt.name, nil_value());
+                    analyze_statements(s->as.try_stmt.handler, handler_scope);
+                }
+                analyze_statements(s->as.try_stmt.finally_body, scope);
+                break;
+            }
             case S_EMBEDDED_INCLUDE: case S_BREAK:
                 break;
         }
@@ -880,7 +915,7 @@ static Value call_function(Expr *expr, Env *env) {
                   strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
                   strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
                   strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
-                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0;
+                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0;
     }
     Value callee = builtin ? nil_value() : evaluate(expr->as.call.callee, env);
     Value *args = expr->as.call.count ? calloc(expr->as.call.count, sizeof(Value)) : NULL;
@@ -896,7 +931,11 @@ static Value call_function(Expr *expr, Env *env) {
     }
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        if (strcmp(name, "list") == 0) {
+        if (strcmp(name, "raise") == 0 && expr->as.call.count == 1) {
+            pending_exception = args[0];
+            exception_pending = true;
+            free(args); return nil_value();
+        } else if (strcmp(name, "list") == 0) {
             Collection *c = calloc(1, sizeof(*c));
             if (!c) { fputs("out of memory\\n", stderr); exit(2); }
             c->count = c->capacity = expr->as.call.count;
@@ -1647,6 +1686,21 @@ static Result execute(Stmt *stmt, Env *env) {
         }
         case S_RETURN: return (Result){ .returned = true, .value = stmt->as.returned.value ? evaluate(stmt->as.returned.value, env) : nil_value() };
         case S_BREAK: return (Result){ .broke = true };
+        case S_TRY: {
+            Result prior = execute_list(stmt->as.try_stmt.body, env);
+            if (exception_pending && stmt->as.try_stmt.handler) {
+                Value caught = pending_exception;
+                exception_pending = false;
+                Env *handler_env = new_env(env);
+                define_value(handler_env, stmt->as.try_stmt.name, caught);
+                prior = execute_list(stmt->as.try_stmt.handler, handler_env);
+            }
+            if (stmt->as.try_stmt.finally_body) {
+                Result final_result = execute_list(stmt->as.try_stmt.finally_body, env);
+                if (final_result.returned || final_result.broke) prior = final_result;
+            }
+            return prior;
+        }
         case S_IF: return execute_list(truthy(evaluate(stmt->as.conditional.condition, env)) ? stmt->as.conditional.yes : stmt->as.conditional.no, env);
         case S_WHILE: {
             size_t iterations = 0;
@@ -1681,7 +1735,7 @@ static Result execute(Stmt *stmt, Env *env) {
 }
 
 static Result execute_list(Stmt *stmt, Env *env) {
-    for (; stmt && !failed; stmt = stmt->next) {
+    for (; stmt && !failed && !exception_pending; stmt = stmt->next) {
         Result result = execute(stmt, env);
         if (result.returned || result.broke) return result;
     }
@@ -1715,6 +1769,8 @@ int y_program_run_sources(const char *const *sources, const char *const *paths,
                           size_t count, size_t entry_index) {
     Env *globals = new_env(NULL);
     failed = false;
+    exception_pending = false;
+    pending_exception = nil_value();
     check_only = false;
     source_depth = 0;
     if (!sources || !paths || count == 0 || entry_index >= count) {
@@ -1739,6 +1795,8 @@ int y_program_check_sources(const char *const *sources, const char *const *paths
     }
     Env *globals = new_env(NULL);
     failed = false;
+    exception_pending = false;
+    pending_exception = nil_value();
     check_only = true;
     source_depth = 0;
     for (size_t i = 0; i < count; ++i) {
