@@ -45,3 +45,36 @@ fi
 grep -q '!#decim requires a finite number' "$errors"
 
 echo "PASS: lpdo supports typed integer/decimal initialization, conditions, and increment/decrement"
+
+# Existing-variable lpdo, numeric input, and string interpolation.
+cat > "$source_file" <<'EOF'
+stash val = !#inptype("Enter any Number:")
+!#integ n == 4
+when val > n doit
+    lpdo(val > n; val-)
+        writescrn >^ val
+    done
+else
+    errstate <^ "Error: /:val:/ is not bigger than /:n:/!"
+done
+EOF
+
+./gyy --check "$source_file"
+printf '6\\n' | ./ylang "$source_file" >"$output"
+expected=$(printf 'Enter any Number:6\\n5')
+if [ "$(cat "$output")" != "$expected" ]; then
+    cat "$output"
+    echo "FAIL: lpdo did not iterate an existing numeric-input variable" >&2
+    exit 1
+fi
+
+printf '3\\n' | ./ylang "$source_file" >"$output" 2>"$errors"
+grep -q 'Error: 3 is not bigger than 4!' "$errors"
+if [ "$(cat "$output")" != 'Enter any Number:' ]; then
+    cat "$output"
+    echo "FAIL: input prompt output changed" >&2
+    exit 1
+fi
+
+echo "PASS: lpdo supports existing variables, numeric input, and interpolation"
+
