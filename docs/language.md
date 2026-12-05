@@ -107,6 +107,6 @@ The prompt must be a quoted string. End-of-file before any characters are read r
 
 ## Interactive mode
 
-Run `./y_` with no arguments to evaluate one-line snippets in a persistent environment. Run `./y_ path/to/script.ysrc` to execute a source file.
+Run `./ylang` with no arguments to evaluate one-line snippets in a persistent environment. Run `./ylang path/to/script.ysrc` to execute a source file.
 
 Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Tables, coroutines, and bytecode compilation are not currently supported.
