@@ -2596,11 +2596,20 @@ static int compile_bytecode_file(const char *source_path, const char *output_pat
 int y_program_main(int argc, char **argv) {
     Env *globals = new_env(NULL);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        printf("Y_ %s\n", Y_VERSION);
+        printf("Y_ %s\\n", Y_VERSION);
         return 0;
     }
-    if (argc > 2) { fprintf(stderr, "usage: %s [--version | script.ysrc]\n", argv[0]); return 2; }
+    if (argc == 5 && strcmp(argv[1], "--compile-bytecode") == 0 &&
+        strcmp(argv[3], "-o") == 0)
+        return compile_bytecode_file(argv[2], argv[4]);
+    if (argc > 2) {
+        fprintf(stderr, "usage: %s [--version | script.ysrc | program.ybc | --compile-bytecode source.ysrc -o output.ybc]\\n", argv[0]);
+        return 2;
+    }
     if (argc == 2) {
+        size_t path_length = strlen(argv[1]);
+        if (path_length >= 4 && strcmp(argv[1] + path_length - 4, ".ybc") == 0)
+            return load_bytecode_file(argv[1]);
         char *source = read_entire_file(argv[1], NULL);
         if (!source) return 1;
         int result = y_program_run_source(source, argv[1]);
@@ -2608,7 +2617,7 @@ int y_program_main(int argc, char **argv) {
         return result;
     }
     char line[4096];
-    fputs("Y_ interactive mode (Ctrl-D to exit)\n", stdout);
+    fputs("Y_ interactive mode (Ctrl-D to exit)\\n", stdout);
     while (fputs("y_> ", stdout), fflush(stdout), fgets(line, sizeof(line), stdin)) {
         failed = false;
         exception_pending = false;
