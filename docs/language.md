@@ -46,7 +46,7 @@ lpdo(!#integ t == 4; t < r; t+)
 done
 ```
 
-`lpdo(initializer; condition; update)` runs its initializer once, checks the condition before each iteration, and applies the update after each completed body. The update shorthand `t+` adds one; `t-` subtracts one. The body closes with `done`, and `escape` exits the loop. Like `repeatwhile`, `lpdo` has a one-million-iteration safety limit. Use `t+` with an increasing condition such as `t < r`, or `t-` with a decreasing condition such as `t > 0`.
+`lpdo(initializer; condition; update)` runs its typed initializer once, checks the condition before each iteration, and applies the update after each completed body. To loop over a variable that already exists, omit the initializer: `lpdo(condition; update)`. The update shorthand `t+` adds one; `t-` subtracts one. The body closes with `done`, and `escape` exits the loop. Like `repeatwhile`, `lpdo` has a one-million-iteration safety limit. Use `t+` with an increasing condition such as `t < r`, or `t-` with a decreasing condition such as `t > 0`. Numeric comparisons and arithmetic accept numeric strings (including text returned by `!#inptype`); the original variable remains a string until an arithmetic update assigns a number.
 
 ## Operators
 
@@ -94,7 +94,7 @@ Use `!#inptype("prompt")` as an expression to display a prompt, read one line fr
 
 ```y_
 stash username = !#inptype("")
-writescrn >^ "Hello, " + username
+writescrn >^ "Hello, /:username:/"
 ```
 
 The prompt must be a quoted string. End-of-file before any characters are read returns `void`.
