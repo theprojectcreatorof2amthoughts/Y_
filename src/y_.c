@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
@@ -6,6 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#else
+#include <time.h>
+#include <unistd.h>
+#endif
 #include "file_io.h"
 #include "memory.h"
 #include "embedded_libraries.h"
@@ -20,7 +28,7 @@ typedef enum {
     T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT
 } TokenKind;
 
-typedef struct { TokenKind kind; char *text; double number; int line; } Token;
+typedef struct { TokenKind kind; char *text; double number; int line; int column; } Token;
 typedef struct { Token *items; size_t count, capacity, at; const char *path; } Parser;
 typedef struct Expr Expr;
 typedef struct Stmt Stmt;
@@ -71,10 +79,59 @@ struct Stmt {
 static bool failed;
 static bool check_only;
 static const char *active_path = "<input>";
+static const char *active_source;
+
+static int source_column(const char *source, const char *at) {
+    const char *start = at;
+    while (start > source && start[-1] != '\n') --start;
+    return (int)(at - start) + 1;
+}
+
+static bool diagnostic_color(void) {
+    if (getenv("NO_COLOR")) return false;
+#ifdef _WIN32
+    return _isatty(_fileno(stderr)) != 0;
+#else
+    return isatty(fileno(stderr)) != 0;
+#endif
+}
+
+static void report_error_at(int line, int column, const char *message) {
+    if (!failed || check_only) {
+        bool color = diagnostic_color();
+        if (color)
+            fprintf(stderr, "\033[1;36m%s:%d:%d\033[0m: \033[1;31merror\033[0m: %s\n",
+                    active_path, line, column, message);
+        else
+            fprintf(stderr, "%s:%d:%d: error: %s\n", active_path, line, column, message);
+
+        if (active_source) {
+            const char *line_start = active_source;
+            int current_line = 1;
+            while (*line_start && current_line < line) {
+                if (*line_start++ == '\n') ++current_line;
+            }
+            if (current_line == line) {
+                const char *line_end = strchr(line_start, '\n');
+                size_t line_length = line_end ? (size_t)(line_end - line_start) : strlen(line_start);
+                int width = snprintf(NULL, 0, "%d", line);
+                fprintf(stderr, "%*s |\n", width, "");
+                fprintf(stderr, "%*d | %.*s\n", width, line, (int)line_length, line_start);
+                fprintf(stderr, "%*s | ", width, "");
+                size_t caret = column > 0 ? (size_t)(column - 1) : 0;
+                if (caret > line_length) caret = line_length;
+                for (size_t i = 0; i < caret; ++i)
+                    fputc(line_start[i] == '\t' ? '\t' : ' ', stderr);
+                if (color) fputs("\033[1;31m^\033[0m\n", stderr);
+                else fputs("^\n", stderr);
+            }
+        }
+    }
+    failed = true;
+}
 
 static void report_error(int line, const char *message) {
-    if (!failed || check_only) fprintf(stderr, "%s:%d:1: error: %s\n", active_path, line, message);
-    failed = true;
+    report_error_at(line, 1, message);
 }
 
 static char *copy_range(const char *start, size_t length) {
@@ -107,7 +164,7 @@ static void tokenize(Parser *parser, const char *source) {
             while (*cursor && *cursor != '\n') ++cursor;
             continue;
         }
-        Token token = { .line = line };
+        Token token = { .line = line, .column = source_column(source, cursor) };
         if (cursor[0] == '!' && cursor[1] == '$') {
             cursor += 2;
             if (*cursor == '{') {
@@ -256,7 +313,7 @@ static void tokenize(Parser *parser, const char *source) {
         }
         add_token(parser, token);
     }
-    add_token(parser, (Token){ .kind = T_EOF, .line = line });
+    add_token(parser, (Token){ .kind = T_EOF, .line = line, .column = source_column(source, cursor) });
 }
 
 static Token *peek(Parser *p) { return &p->items[p->at]; }
@@ -267,12 +324,12 @@ static bool match_keyword(Parser *p, const char *name) { if (!keyword(p, name)) 
 
 static bool expect(Parser *p, TokenKind kind, const char *message) {
     if (match(p, kind)) return true;
-    report_error(peek(p)->line, message); return false;
+    report_error_at(peek(p)->line, peek(p)->column, message); return false;
 }
 
 static bool expect_keyword(Parser *p, const char *name) {
     if (match_keyword(p, name)) return true;
-    report_error(peek(p)->line, "unexpected keyword or missing block delimiter"); return false;
+    report_error_at(peek(p)->line, peek(p)->column, "unexpected keyword or missing block delimiter"); return false;
 }
 
 static Expr *new_expr(ExprKind kind, int line) {
@@ -306,7 +363,7 @@ static Expr *parse_primary(Parser *p) {
         expect(p, T_RPAREN, "expected ')' after expression");
         return e;
     }
-    report_error(token.line, "expected an expression");
+    report_error_at(token.line, token.column, "expected an expression");
     return new_expr(E_VALUE, token.line);
 }
 
@@ -396,7 +453,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
         Token start = *peek(p);
         if (match_keyword(p, "stash")) {
             if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
-                report_error(peek(p)->line, "expected a variable name after stash");
+                report_error_at(peek(p)->line, peek(p)->column, "expected a variable name after stash");
                 if (check_only) { synchronize_parser(p); continue; }
                 break;
             }
@@ -525,7 +582,7 @@ static bool is_builtin_name(const char *name) {
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
         "upper","lower","contains","startswith","endswith","substring","replace",
         "repeat","reverse","charat","isfinite","isnan","hypot","atan2","radians",
-        "degrees","sum","average","clamp","lerp"
+        "degrees","sum","average","clamp","lerp","timeo"
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (strcmp(name, names[i]) == 0) return true;
@@ -683,7 +740,7 @@ static Value call_function(Expr *expr, Env *env) {
     bool builtin = false;
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        builtin = strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0;
+        builtin = strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0;
     }
     Value callee = builtin ? nil_value() : evaluate(expr->as.call.callee, env);
     Value *args = expr->as.call.count ? calloc(expr->as.call.count, sizeof(Value)) : NULL;
@@ -699,7 +756,37 @@ static Value call_function(Expr *expr, Env *env) {
     }
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        if (strcmp(name, "input") == 0) {
+        if (strcmp(name, "timeo") == 0) {
+            double seconds = 0.0;
+            if (expr->as.call.count != 1) {
+                report_error(expr->line, "timeo expects exactly one duration in seconds");
+            } else if (number_value(args[0], &seconds, expr->line)) {
+                if (!isfinite(seconds) || seconds < 0.0) {
+                    report_error(expr->line, "timeo duration must be a finite, non-negative number");
+                } else {
+#ifdef _WIN32
+                    double remaining_ms = ceil(seconds * 1000.0);
+                    while (remaining_ms > 0.0) {
+                        DWORD chunk = remaining_ms > 4294967295.0 ? 0xFFFFFFFFu : (DWORD)remaining_ms;
+                        Sleep(chunk);
+                        remaining_ms -= (double)chunk;
+                    }
+#else
+                    struct timespec request;
+                    double whole = floor(seconds);
+                    request.tv_sec = (time_t)whole;
+                    request.tv_nsec = (long)((seconds - whole) * 1000000000.0);
+                    while (nanosleep(&request, &request) == -1) {
+                        if (errno != EINTR) {
+                            report_error(expr->line, "timeo could not complete the requested pause");
+                            break;
+                        }
+                    }
+#endif
+                    if (!failed) { free(args); return nil_value(); }
+                }
+            }
+        } else if (strcmp(name, "input") == 0) {
             if (expr->as.call.count > 1) report_error(expr->line, "input expects zero arguments or one prompt string");
             else if (expr->as.call.count == 1 && args[0].kind != V_STRING) report_error(expr->line, "input prompt must be a string");
             else {
@@ -1164,7 +1251,10 @@ static bool run_source(const char *source, const char *path, Env *env) {
         return false;
     }
     ++source_depth;
-    const char *old_path = active_path; active_path = path;
+    const char *old_path = active_path;
+    const char *old_source = active_source;
+    active_path = path;
+    active_source = source;
     Parser parser = { .path = path };
     tokenize(&parser, source);
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
@@ -1172,6 +1262,7 @@ static bool run_source(const char *source, const char *path, Env *env) {
     if (check_only && program) analyze_statements(program, env);
     if (!check_only && !failed) execute_list(program, env);
     active_path = old_path;
+    active_source = old_source;
     --source_depth;
     return !failed;
 }
