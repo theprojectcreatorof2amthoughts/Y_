@@ -35,12 +35,11 @@ typedef struct Stmt Stmt;
 typedef struct Function Function;
 typedef struct Env Env;
 typedef struct Coroutine Coroutine;
-typedef struct CoroutineFrame CoroutineFrame;
 typedef struct BytecodeProgram BytecodeProgram;
 typedef enum {
     BC_PUSH_VALUE, BC_LOAD, BC_UNARY, BC_BINARY, BC_CALL,
     BC_SHORT_AND, BC_SHORT_OR, BC_DEFINE, BC_HALT,
-    BC_EXEC_STMT, BC_JUMP, BC_JUMP_IF_FALSE, BC_RETURN
+    BC_EXEC_STMT, BC_JUMP, BC_JUMP_IF_FALSE, BC_RETURN, BC_YIELD
 } BytecodeOpcode;
 typedef struct {
     BytecodeOpcode opcode;
@@ -67,20 +66,12 @@ struct Env {
     size_t count, capacity; Env *parent;
     char **exports; size_t export_count, export_capacity;
 };
-typedef enum { CF_BLOCK, CF_WHILE, CF_LPDO } CoroutineFrameKind;
-struct CoroutineFrame {
-    CoroutineFrameKind kind;
-    Stmt *next;
-    Stmt *loop;
-    Env *env;
-    size_t iterations;
-    bool waiting_body;
-};
 struct Coroutine {
     Function *function;
     Env *env;
-    CoroutineFrame *frames;
-    size_t frame_count, frame_capacity;
+    BytecodeProgram *bytecode;
+    size_t pc;
+    size_t instructions_executed;
     bool done;
 };
 
@@ -1052,12 +1043,8 @@ static Value call_function(Expr *expr, Env *env) {
                     for (size_t i = 0; i < function->param_count; ++i)
                         define_value(coroutine->env, function->params[i],
                             i + 1 < expr->as.call.count ? args[i + 1] : nil_value());
-                    coroutine->frames = calloc(1, sizeof(CoroutineFrame));
-                    if (!coroutine->frames) { fputs("out of memory\\n", stderr); exit(2); }
-                    coroutine->frame_capacity = coroutine->frame_count = 1;
-                    coroutine->frames[0] = (CoroutineFrame){
-                        .kind = CF_BLOCK, .next = function->body, .env = coroutine->env
-                    };
+                    coroutine->bytecode = function->bytecode
+                        ? function->bytecode : compile_statement_bytecode(function->body);
                     Value result = { .kind = V_COROUTINE, .as.coroutine = coroutine };
                     free(args); return result;
                 }
@@ -2156,6 +2143,9 @@ static void compile_statement(BytecodeProgram *program, Stmt *stmt, BytecodeLoop
         case S_RETURN:
             bytecode_emit(program, BC_RETURN, stmt->as.returned.value, stmt, 0);
             break;
+        case S_YIELD:
+            bytecode_emit(program, BC_YIELD, stmt->as.yielded, stmt, 0);
+            break;
         default:
             bytecode_emit(program, BC_EXEC_STMT, NULL, stmt, 0);
             break;
@@ -2198,6 +2188,10 @@ static Result execute_bytecode(BytecodeProgram *program, Env *env) {
             case BC_RETURN:
                 return (Result){ .returned = true,
                     .value = instruction->expression ? evaluate(instruction->expression, env) : nil_value() };
+            case BC_YIELD:
+                report_error_at(instruction->statement->line, instruction->statement->column,
+                    "yield may only be executed inside a coroutine");
+                return (Result){0};
             default:
                 report_error(1, "invalid opcode in statement bytecode");
                 return (Result){0};
@@ -2206,130 +2200,58 @@ static Result execute_bytecode(BytecodeProgram *program, Env *env) {
     return (Result){0};
 }
 
-static void coroutine_push_frame(Coroutine *coroutine, CoroutineFrame frame) {
-    if (coroutine->frame_count == coroutine->frame_capacity) {
-        size_t capacity = coroutine->frame_capacity ? coroutine->frame_capacity * 2 : 8;
-        CoroutineFrame *grown = realloc(coroutine->frames, capacity * sizeof(*grown));
-        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
-        coroutine->frames = grown;
-        coroutine->frame_capacity = capacity;
-    }
-    coroutine->frames[coroutine->frame_count++] = frame;
-}
-
-static void coroutine_break(Coroutine *coroutine, int line) {
-    size_t i = coroutine->frame_count;
-    while (i > 0) {
-        --i;
-        if (coroutine->frames[i].kind == CF_WHILE || coroutine->frames[i].kind == CF_LPDO) {
-            coroutine->frame_count = i;
-            return;
-        }
-    }
-    report_error(line, "escape used outside a coroutine loop");
-    coroutine->done = true;
-    coroutine->frame_count = 0;
-}
-
 static Value resume_coroutine(Coroutine *coroutine, int line) {
     if (!coroutine || coroutine->done) return nil_value();
-    while (coroutine->frame_count && !failed && !exception_pending) {
-        CoroutineFrame *frame = &coroutine->frames[coroutine->frame_count - 1];
-        if (frame->kind == CF_BLOCK) {
-            if (!frame->next) {
-                --coroutine->frame_count;
-                continue;
-            }
-            Stmt *stmt = frame->next;
-            Env *env = frame->env;
-            frame->next = stmt->next;
-            switch (stmt->kind) {
-                case S_YIELD:
-                    return stmt->as.yielded ? evaluate(stmt->as.yielded, env) : nil_value();
-                case S_RETURN: {
-                    Value result = stmt->as.returned.value ? evaluate(stmt->as.returned.value, env) : nil_value();
+    while (coroutine->bytecode && coroutine->pc < coroutine->bytecode->count &&
+           !failed && !exception_pending) {
+        if (++coroutine->instructions_executed > 10000000) {
+            report_error(line, "coroutine instruction limit exceeded");
+            break;
+        }
+        BytecodeInstruction *instruction = &coroutine->bytecode->instructions[coroutine->pc++];
+        switch (instruction->opcode) {
+            case BC_EXEC_STMT: {
+                Result result = execute(instruction->statement, coroutine->env);
+                if (result.returned) {
                     coroutine->done = true;
-                    coroutine->frame_count = 0;
-                    return result;
+                    return result.value;
                 }
-                case S_IF:
-                    coroutine_push_frame(coroutine, (CoroutineFrame){
-                        .kind = CF_BLOCK,
-                        .next = truthy(evaluate(stmt->as.conditional.condition, env))
-                            ? stmt->as.conditional.yes : stmt->as.conditional.no,
-                        .env = env
-                    });
-                    break;
-                case S_WHILE:
-                    coroutine_push_frame(coroutine, (CoroutineFrame){
-                        .kind = CF_WHILE, .loop = stmt, .env = env
-                    });
-                    break;
-                case S_LPDO:
-                    if (stmt->as.for_loop.initializer)
-                        execute(stmt->as.for_loop.initializer, env);
-                    if (!failed)
-                        coroutine_push_frame(coroutine, (CoroutineFrame){
-                            .kind = CF_LPDO, .loop = stmt, .env = env
-                        });
-                    break;
-                case S_BREAK:
-                    coroutine_break(coroutine, stmt->line);
-                    break;
-                default: {
-                    Result result = execute(stmt, env);
-                    if (result.returned) {
-                        coroutine->done = true;
-                        coroutine->frame_count = 0;
-                        return result.value;
-                    }
-                    if (result.broke) coroutine_break(coroutine, stmt->line);
+                if (result.broke) {
+                    report_error_at(instruction->statement->line, instruction->statement->column,
+                        "escape could not be resolved by the coroutine bytecode compiler");
                     break;
                 }
-            }
-        } else if (frame->kind == CF_WHILE) {
-            Stmt *loop = frame->loop;
-            if (!truthy(evaluate(loop->as.loop.condition, frame->env))) {
-                --coroutine->frame_count;
-                continue;
-            }
-            if (++frame->iterations > 1000000) {
-                report_error_at(loop->line, loop->column, "coroutine loop iteration limit exceeded");
                 break;
             }
-            coroutine_push_frame(coroutine, (CoroutineFrame){
-                .kind = CF_BLOCK, .next = loop->as.loop.body, .env = frame->env
-            });
-        } else {
-            Stmt *loop = frame->loop;
-            if (frame->waiting_body) {
-                execute(loop->as.for_loop.update, frame->env);
-                frame->waiting_body = false;
-            }
-            if (failed || exception_pending) break;
-            if (!truthy(evaluate(loop->as.for_loop.condition, frame->env))) {
-                --coroutine->frame_count;
-                continue;
-            }
-            if (++frame->iterations > 1000000) {
-                report_error_at(loop->line, loop->column, "coroutine lpdo iteration limit exceeded");
+            case BC_JUMP:
+                coroutine->pc = instruction->target;
                 break;
+            case BC_JUMP_IF_FALSE:
+                if (!truthy(evaluate(instruction->expression, coroutine->env)))
+                    coroutine->pc = instruction->target;
+                break;
+            case BC_RETURN: {
+                Value result = instruction->expression
+                    ? evaluate(instruction->expression, coroutine->env) : nil_value();
+                coroutine->done = true;
+                return result;
             }
-            frame->waiting_body = true;
-            coroutine_push_frame(coroutine, (CoroutineFrame){
-                .kind = CF_BLOCK, .next = loop->as.for_loop.body, .env = frame->env
-            });
+            case BC_YIELD:
+                return instruction->expression
+                    ? evaluate(instruction->expression, coroutine->env) : nil_value();
+            default:
+                report_error(line, "invalid opcode in coroutine bytecode");
+                coroutine->done = true;
+                return nil_value();
         }
     }
-    if (failed || exception_pending || coroutine->frame_count == 0) {
+    if (failed || exception_pending || !coroutine->bytecode ||
+        coroutine->pc >= coroutine->bytecode->count)
         coroutine->done = true;
-        coroutine->frame_count = 0;
-    }
-    (void)line;
     return nil_value();
 }
 
-static unsigned source_depth;
+static unsigned source_depth;static unsigned source_depth;
 static bool run_source(const char *source, const char *path, Env *env) {
     if (source_depth >= 64) {
         report_error(1, "source import depth limit exceeded");
