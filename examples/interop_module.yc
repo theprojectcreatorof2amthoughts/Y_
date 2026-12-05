@@ -1,2 +1,0 @@
-## This file is built by gyy --module and loaded by the Y++ host.
-writescrn >^ "Hello from a separately compiled Y_ module"
