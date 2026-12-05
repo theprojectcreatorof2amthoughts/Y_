@@ -2490,11 +2490,16 @@ static bool read_bytecode_record(FILE *file, BytecodeInstruction *instruction,
         if (stmt_id >= statement_capacity || !(stmt = statements[stmt_id])) return false;
     }
     BytecodeOpcode op = (BytecodeOpcode)opcode;
-    if ((op == BC_JUMP_IF_FALSE && !expr) ||
-        ((op == BC_EXEC_STMT || op == BC_YIELD) && !stmt) ||
-        (op == BC_RETURN && !stmt) ||
-        (op == BC_EXEC_STMT && expr) ||
-        ((op == BC_JUMP || op == BC_JUMP_IF_FALSE) && stmt))
+    if (op != BC_EXEC_STMT && op != BC_JUMP && op != BC_JUMP_IF_FALSE &&
+        op != BC_RETURN && op != BC_YIELD)
+        return false;
+    if ((op == BC_JUMP_IF_FALSE && (!expr || stmt)) ||
+        (op == BC_JUMP && (expr || stmt)) ||
+        (op == BC_EXEC_STMT && (!stmt || expr ||
+            stmt->kind == S_IF || stmt->kind == S_WHILE || stmt->kind == S_LPDO ||
+            stmt->kind == S_BREAK || stmt->kind == S_RETURN || stmt->kind == S_YIELD)) ||
+        (op == BC_RETURN && (!stmt || stmt->kind != S_RETURN)) ||
+        (op == BC_YIELD && (!stmt || stmt->kind != S_YIELD)))
         return false;
     instruction->opcode = op;
     instruction->expression = expr;
@@ -2520,6 +2525,11 @@ static int load_bytecode_file(const char *path) {
     if (fread(source, 1, (size_t)source_length, file) != source_length) {
         free(source); fclose(file);
         fprintf(stderr, "%s: error: truncated YBC source section\n", path);
+        return 2;
+    }
+    if (memchr(source, '\0', (size_t)source_length)) {
+        free(source); fclose(file);
+        fprintf(stderr, "%s: error: YBC source section contains an embedded NUL byte\\n", path);
         return 2;
     }
     source[source_length] = '\0';
