@@ -109,6 +109,28 @@ stash first_byte = memread(!$bytes, 0)
 
 An **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.
 
+## Modules and explicit exports
+
+Import a `.ysrc` module with `import "path.ysrc" as alias`. Each imported module runs in its own environment; its private variables are not added to the importing program. A module exposes only names listed with `export name`. The imported module value is a table, so use `tableget(module, "name")` to retrieve an export and call exported procedures normally. Module paths are resolved relative to the process working directory.
+
+```y_
+import "math_tools.ysrc" as math_tools
+stash answer = tableget(math_tools, "add")(20, 22)
+writescrn >^ answer
+```
+
+A module file can declare:
+
+```y_
+define add(left, right)
+    give left + right
+done
+stash private_value = "not exported"
+export add
+```
+
+Only `add` is visible through the imported module table; `private_value` remains private. Exports must refer to names defined in the module and are declared at module scope.
+
 ## Reading input
 
 Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
