@@ -1,10 +1,11 @@
 #!/bin/sh
 set -eu
 source_file="$(mktemp --suffix=.ysrc)"
-data_file="$(mktemp)"
+temp_dir="$(mktemp -d)"
+data_file="$temp_dir/data.txt"
 output="$(mktemp)"
 errors="$(mktemp)"
-trap 'rm -f "$source_file" "$data_file" "$output" "$errors"' EXIT
+trap 'rm -f "$source_file" "$output" "$errors"; rm -rf "$temp_dir"' EXIT
 cat > "$source_file" <<EOF
 stash path = "$data_file"
 writescrn >^ fileexists(path)
