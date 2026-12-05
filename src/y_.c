@@ -2529,7 +2529,7 @@ static int load_bytecode_file(const char *path) {
     }
     if (memchr(source, '\0', (size_t)source_length)) {
         free(source); fclose(file);
-        fprintf(stderr, "%s: error: YBC source section contains an embedded NUL byte\\n", path);
+        fprintf(stderr, "%s: error: YBC source section contains an embedded NUL byte\n", path);
         return 2;
     }
     source[source_length] = '\0';
