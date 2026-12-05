@@ -245,6 +245,7 @@ int main(int argc,char**argv) {
     char *owned=NULL;
     if(!outarg){owned=default_output(inputs[0]);outarg=owned; if (is_module && owned) { size_t n=strlen(owned)+6; char *mod=malloc(n); if(!mod){free(owned);return 2;} snprintf(mod,n,"%s.ysrm",owned); free(owned); owned=mod; outarg=owned; }}
     if(!outarg){fputs("gyy: error: unable to determine output filename\n",stderr);return 2;}
+    if(is_module && !has_extension(outarg,".ysrm")){fputs("gyy: error: --module output must use the .ysrm extension\\n",stderr);free(owned);return 2;}
     if(compile_only&&!has_extension(outarg,".o")){size_t n=strlen(outarg)+3;char *obj=malloc(n);if(!obj){free(owned);return 2;}snprintf(obj,n,"%s.o",outarg);free(owned);owned=obj;outarg=owned;}
     int result=compile(clang,outarg,opt,inputs,count,is_ir,compile_only,is_module,warnings,warning_count,debug);
     free(owned);return result;
