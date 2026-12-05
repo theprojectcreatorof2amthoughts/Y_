@@ -32,6 +32,8 @@ jobs:
         run: make test-exceptions
       - name: Test explicit modules
         run: make test-modules
+      - name: Test bytecode VM
+        run: make test-bytecode
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
