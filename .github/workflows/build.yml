@@ -36,6 +36,8 @@ jobs:
         run: make test-bytecode
       - name: Test coroutines
         run: make test-coroutines
+      - name: Test YBC bytecode format
+        run: make test-bytecode-format
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
