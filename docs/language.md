@@ -58,6 +58,7 @@ Additional operators:
 - Numeric checks: `isfinite(value)` and `isnan(value)` inspect numeric values.
 - Geometry and angles: `hypot(x, y)`, `atan2(y, x)` (radians), `radians(degrees)`, and `degrees(radians)`.
 - Numeric helpers: `sign`, `clamp(value, low, high)`, and `lerp(from, to, amount)` (unclamped interpolation).
+- `timeo(seconds)` pauses execution for the requested duration in seconds. It accepts decimal values and variables, and rejects negative, non-finite, or non-numeric durations. It is skipped by `gyy --check` because check mode never executes code.
 
 `name define = yes` checks whether a variable has been defined, even if its value is `void`; use `no` to check that it has not been defined. This operator does not evaluate the variable's value.
 
