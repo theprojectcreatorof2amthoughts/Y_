@@ -67,7 +67,7 @@ static int write_c_string(FILE*f,const char*s) {
         if(fprintf(f,"\\%03o",(unsigned)*p)<0)return 0;
     return fputc('"',f)!=EOF;
 }
-static int wrapper_file(const char*path,char **sources,char **inputs,size_t count,size_t entry) {
+static int wrapper_file(const char*path,char **sources,char **inputs,size_t count,size_t entry,int is_module) {
     FILE*f=fopen(path,"wb");
     if(!f){fprintf(stderr,"gyy: error: cannot create %s: %s\n",path,strerror(errno));return 0;}
     int ok=fputs("#include \"y_.h\"\n#include <stddef.h>\n",f)>=0;
@@ -78,8 +78,16 @@ static int wrapper_file(const char*path,char **sources,char **inputs,size_t coun
     for(size_t i=0;i<count&&ok;++i) ok=fprintf(f,"%sy_source_%lu",i?",":"",(unsigned long)i)>=0;
     if(ok) ok=fputs("};\nstatic const char *const y_paths[] = {",f)>=0;
     for(size_t i=0;i<count&&ok;++i) ok=write_c_string(f,inputs[i])&&fputc(',',f)!=EOF;
-    if(ok) ok=fprintf(f,"};\nint main(void) { return y_program_run_sources(y_sources, y_paths, %lu, %lu); }\n",
-                      (unsigned long)count,(unsigned long)entry)>=0;
+    if (is_module && ok) {
+        ok = fputs("};\\n#ifdef _WIN32\\n#define Y_MODULE_EXPORT __declspec(dllexport)\\n#else\\n#define Y_MODULE_EXPORT __attribute__((visibility(\\"default\\")))\\n#endif\\n", f) >= 0;
+        if (ok) ok = fputs("Y_MODULE_EXPORT unsigned int y_module_abi_version(void) { return 1u; }\\nY_MODULE_EXPORT const char *y_module_name(void) { return ", f) >= 0
+            && write_c_string(f, inputs[entry])
+            && fputs("; }\\nY_MODULE_EXPORT int y_module_run(void) { return y_program_run_sources(y_sources, y_paths, ", f) >= 0
+            && fprintf(f, "%lu, %lu); }\\n", (unsigned long)count, (unsigned long)entry) >= 0;
+    } else if (ok) {
+        ok = fprintf(f,"};\\nint main(void) { return y_program_run_sources(y_sources, y_paths, %lu, %lu); }\\n",
+                     (unsigned long)count,(unsigned long)entry)>=0;
+    }
     if(fclose(f))ok=0;
     return ok;
 }
@@ -136,7 +144,7 @@ fail:
 }
 
 static int compile(const char*clang,const char*out,const char*opt,char **inputs,
-                   size_t count,int is_ir,int compile_only,const char **warnings,size_t warning_count,int debug) {
+                   size_t count,int is_ir,int compile_only,int is_module,const char **warnings,size_t warning_count,int debug) {
     char *sources[MAX_INPUTS]={0};
     char *wrapper=NULL;
     size_t entry=0;
@@ -157,7 +165,7 @@ static int compile(const char*clang,const char*out,const char*opt,char **inputs,
         size_t n=strlen(out)+16;wrapper=malloc(n);
         if(!wrapper){fprintf(stderr,"gyy: error: out of memory\n");goto fail;}
         snprintf(wrapper,n,"%s.gyy.c",out);
-        if(!wrapper_file(wrapper,sources,inputs,count,entry))goto fail;
+        if(!wrapper_file(wrapper,sources,inputs,count,entry,is_module))goto fail;
     }
     char *inc=join(GY_Y_PROJECT_ROOT,"src");
     char *rt=join(GY_Y_PROJECT_ROOT,"src/y_.c");
@@ -167,7 +175,7 @@ static int compile(const char*clang,const char*out,const char*opt,char **inputs,
     char *args[256];size_t a=0;
     args[a++]=(char*)clang;args[a++]="-fdiagnostics-show-option";
     args[a++]="-std=c11";args[a++]="-Wall";args[a++]="-Wextra";args[a++]="-Wpedantic";
-    args[a++]=(char*)opt;if(debug)args[a++]="-g";
+    args[a++]=(char*)opt;if(debug)args[a++]="-g";\n    if (is_module) { args[a++]="-shared";\n#ifndef _WIN32\n        args[a++]="-fPIC";\n#endif\n    }
     for(size_t i=0;i<warning_count;++i)args[a++]=(char*)warnings[i];
     if(!is_ir) {
         args[a++]="-I";args[a++]=inc;
@@ -189,14 +197,14 @@ fail:
 }
 int main(int argc,char**argv) {
     const char*clang=getenv(DEFAULT_COMPILER_ENV),*opt="-O0",*outarg=NULL;
-    char *inputs[MAX_INPUTS];size_t count=0;int check_only=0,compile_only=0;
+    char *inputs[MAX_INPUTS];size_t count=0;int check_only=0,compile_only=0,is_module=0;
     const char *warnings[MAX_FLAGS];size_t warning_count=0;int debug=0;
     if(!clang||!*clang)clang=DEFAULT_COMPILER;
     for(int i=1;i<argc;++i) {
         if(!strcmp(argv[i],"--help")||!strcmp(argv[i],"-h")){usage(stdout);return 0;}
         else if(!strcmp(argv[i],"--version")){puts(DRIVER_VERSION);return 0;}
         else if(!strcmp(argv[i],"--check"))check_only=1;
-        else if(!strcmp(argv[i],"-c"))compile_only=1;
+        else if(!strcmp(argv[i],"-c"))compile_only=1;\n        else if(!strcmp(argv[i],"--module"))is_module=1;
         else if(!strcmp(argv[i],"-o")){if(++i>=argc){fputs("gyy: error: missing filename after -o\n",stderr);return 2;}outarg=argv[i];}
         else if(!strcmp(argv[i],COMPILER_OPTION)){if(++i>=argc){fputs("gyy: error: missing path after --clang\n",stderr);return 2;}clang=argv[i];}
         else if(!strncmp(argv[i],"-O",2)){if(strcmp(argv[i],"-O0")&&strcmp(argv[i],"-O1")&&strcmp(argv[i],"-O2")&&strcmp(argv[i],"-O3")){fprintf(stderr,"gyy: error: invalid optimization option '%s'\n",argv[i]);return 2;}opt=argv[i];}
@@ -219,16 +227,16 @@ int main(int argc,char**argv) {
     }
     if(count==0){usage(stderr);return 2;}
     int is_ir=has_extension(inputs[0],".ll");
-    if(has_extension(inputs[0],".o")){if(count!=1||check_only||compile_only){fputs("gyy: error: object input must be linked alone without -c or --check\n",stderr);return 2;}char *inc=join(GY_Y_PROJECT_ROOT,"src"),*rt=join(GY_Y_PROJECT_ROOT,"src/y_.c"),*mem=join(GY_Y_PROJECT_ROOT,"src/memory.c"),*io=join(GY_Y_PROJECT_ROOT,"src/file_io.c");char *args[32];size_t a=0;args[a++]=(char*)clang;args[a++]="-I";args[a++]=inc;args[a++]=inputs[0];args[a++]=rt;args[a++]=mem;args[a++]=io;args[a++]=(char*)GY_Y_EMBEDDED_SOURCE;args[a++]="-lm";args[a++]="-o";char *owned_obj=NULL;if(!outarg){owned_obj=default_output(inputs[0]);outarg=owned_obj;}args[a++]=(char*)outarg;args[a]=NULL;int rc=run(args);free(inc);free(rt);free(mem);free(io);free(owned_obj);return rc;}
+    if(has_extension(inputs[0],".o")){if(is_module||count!=1||check_only||compile_only){fputs("gyy: error: object input must be linked alone without -c or --check\n",stderr);return 2;}char *inc=join(GY_Y_PROJECT_ROOT,"src"),*rt=join(GY_Y_PROJECT_ROOT,"src/y_.c"),*mem=join(GY_Y_PROJECT_ROOT,"src/memory.c"),*io=join(GY_Y_PROJECT_ROOT,"src/file_io.c");char *args[32];size_t a=0;args[a++]=(char*)clang;args[a++]="-I";args[a++]=inc;args[a++]=inputs[0];args[a++]=rt;args[a++]=mem;args[a++]=io;args[a++]=(char*)GY_Y_EMBEDDED_SOURCE;args[a++]="-lm";args[a++]="-o";char *owned_obj=NULL;if(!outarg){owned_obj=default_output(inputs[0]);outarg=owned_obj;}args[a++]=(char*)outarg;args[a]=NULL;int rc=run(args);free(inc);free(rt);free(mem);free(io);free(owned_obj);return rc;}
     if(is_ir&&count!=1){fputs("gyy: error: LLVM IR input cannot be mixed with Y_ source modules\n",stderr);return 2;}
     if(!is_ir) for(size_t i=0;i<count;++i) if(has_extension(inputs[i],".ll")) {
         fprintf(stderr,"gyy: error: cannot mix LLVM IR and Y_ source input '%s'\n",inputs[i]);return 2;
     }
     if(check_only) return check_sources(inputs, count);
     char *owned=NULL;
-    if(!outarg){owned=default_output(inputs[0]);outarg=owned;}
+    if(!outarg){owned=default_output(inputs[0]);outarg=owned; if (is_module && owned) { size_t n=strlen(owned)+5; char *mod=malloc(n); if(!mod){free(owned);return 2;} snprintf(mod,n,"%s.ycm",owned); free(owned); owned=mod; outarg=owned; }}
     if(!outarg){fputs("gyy: error: unable to determine output filename\n",stderr);return 2;}
     if(compile_only&&!has_extension(outarg,".o")){size_t n=strlen(outarg)+3;char *obj=malloc(n);if(!obj){free(owned);return 2;}snprintf(obj,n,"%s.o",outarg);free(owned);owned=obj;outarg=owned;}
-    int result=compile(clang,outarg,opt,inputs,count,is_ir,compile_only,warnings,warning_count,debug);
+    int result=compile(clang,outarg,opt,inputs,count,is_ir,compile_only,is_module,warnings,warning_count,debug);
     free(owned);return result;
 }
