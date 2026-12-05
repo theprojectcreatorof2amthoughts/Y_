@@ -490,6 +490,8 @@ static void synchronize_parser(Parser *p) {
     }
 }
 
+static Stmt *parse_block(Parser *p, bool stop_at_else);
+
 static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
     Stmt *head = NULL, **tail = &head;
     while (peek(p)->kind != T_EOF && !keyword(p, "done") &&
