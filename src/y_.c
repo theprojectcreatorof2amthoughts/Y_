@@ -2392,6 +2392,8 @@ static bool run_source(const char *source, const char *path, Env *env) {
         return false;
     }
     ++source_depth;
+    next_expr_id = 0;
+    next_stmt_id = 0;
     const char *old_path = active_path;
     const char *old_source = active_source;
     active_path = path;
