@@ -27,6 +27,13 @@ writescrn >^ length(data)
 writescrn >^ length(tablekeys(data))
 writescrn >^ islist(values)
 writescrn >^ istable(data)
+stash fixed = array(3, "unset")
+arrayset(fixed, 1, "middle")
+writescrn >^ type(fixed)
+writescrn >^ length(fixed)
+writescrn >^ arrayget(fixed, 1)
+writescrn >^ arrayget(fixed, 2)
+writescrn >^ isarray(fixed)
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
