@@ -1627,52 +1627,58 @@ static Value apply_binary(Expr *expr, Value left, Value right, Env *env) {
     return nil_value();
 }
 
-static void emit_bytecode(Expr *expr, BytecodeOpcode opcode, size_t target) {
-    if (expr->bytecode_count == expr->bytecode_capacity) {
-        size_t capacity = expr->bytecode_capacity ? expr->bytecode_capacity * 2 : 8;
-        BytecodeInstruction *grown = realloc(expr->bytecode, capacity * sizeof(*grown));
+static void emit_bytecode(Expr *program, Expr *node, BytecodeOpcode opcode, size_t target) {
+    if (program->bytecode_count == program->bytecode_capacity) {
+        size_t capacity = program->bytecode_capacity ? program->bytecode_capacity * 2 : 8;
+        BytecodeInstruction *grown = realloc(program->bytecode, capacity * sizeof(*grown));
         if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
-        expr->bytecode = grown;
-        expr->bytecode_capacity = capacity;
+        program->bytecode = grown;
+        program->bytecode_capacity = capacity;
     }
-    expr->bytecode[expr->bytecode_count++] = (BytecodeInstruction){ opcode, expr, target };
+    program->bytecode[program->bytecode_count++] = (BytecodeInstruction){ opcode, node, target };
+}
+
+static void compile_expression_into(Expr *program, Expr *node) {
+    if (!node) return;
+    switch (node->kind) {
+        case E_VALUE:
+            emit_bytecode(program, node, BC_PUSH_VALUE, 0);
+            break;
+        case E_VARIABLE:
+            emit_bytecode(program, node, BC_LOAD, 0);
+            break;
+        case E_CALL:
+            emit_bytecode(program, node, BC_CALL, 0);
+            break;
+        case E_UNARY:
+            compile_expression_into(program, node->as.unary.right);
+            emit_bytecode(program, node, BC_UNARY, 0);
+            break;
+        case E_BINARY:
+            if (strcmp(node->as.binary.op, "define=") == 0) {
+                compile_expression_into(program, node->as.binary.right);
+                emit_bytecode(program, node, BC_DEFINE, 0);
+            } else if (strcmp(node->as.binary.op, "both") == 0 ||
+                       strcmp(node->as.binary.op, "either") == 0) {
+                compile_expression_into(program, node->as.binary.left);
+                size_t jump = program->bytecode_count;
+                emit_bytecode(program, node,
+                    strcmp(node->as.binary.op, "both") == 0 ? BC_SHORT_AND : BC_SHORT_OR, 0);
+                compile_expression_into(program, node->as.binary.right);
+                program->bytecode[jump].target = program->bytecode_count;
+            } else {
+                compile_expression_into(program, node->as.binary.left);
+                compile_expression_into(program, node->as.binary.right);
+                emit_bytecode(program, node, BC_BINARY, 0);
+            }
+            break;
+    }
 }
 
 static void compile_expression_bytecode(Expr *expr) {
     if (!expr || expr->bytecode_ready) return;
-    switch (expr->kind) {
-        case E_VALUE:
-            emit_bytecode(expr, BC_PUSH_VALUE, 0);
-            break;
-        case E_VARIABLE:
-            emit_bytecode(expr, BC_LOAD, 0);
-            break;
-        case E_CALL:
-            emit_bytecode(expr, BC_CALL, 0);
-            break;
-        case E_UNARY:
-            compile_expression_bytecode(expr->as.unary.right);
-            emit_bytecode(expr, BC_UNARY, 0);
-            break;
-        case E_BINARY:
-            if (strcmp(expr->as.binary.op, "define=") == 0) {
-                compile_expression_bytecode(expr->as.binary.right);
-                emit_bytecode(expr, BC_DEFINE, 0);
-            } else if (strcmp(expr->as.binary.op, "both") == 0 ||
-                       strcmp(expr->as.binary.op, "either") == 0) {
-                compile_expression_bytecode(expr->as.binary.left);
-                size_t jump = expr->bytecode_count;
-                emit_bytecode(expr, strcmp(expr->as.binary.op, "both") == 0 ? BC_SHORT_AND : BC_SHORT_OR, 0);
-                compile_expression_bytecode(expr->as.binary.right);
-                expr->bytecode[jump].target = expr->bytecode_count;
-            } else {
-                compile_expression_bytecode(expr->as.binary.left);
-                compile_expression_bytecode(expr->as.binary.right);
-                emit_bytecode(expr, BC_BINARY, 0);
-            }
-            break;
-    }
-    emit_bytecode(expr, BC_HALT, 0);
+    compile_expression_into(expr, expr);
+    emit_bytecode(expr, expr, BC_HALT, 0);
     expr->bytecode_ready = true;
 }
 
