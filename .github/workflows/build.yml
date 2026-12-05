@@ -22,6 +22,8 @@ jobs:
         run: make test-diagnostics
       - name: Test timeo pause builtin
         run: make test-timeo
+      - name: Test lpdo typed loops
+        run: make test-lpdo
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
