@@ -4,7 +4,7 @@ Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`;
 
 ## Values and variables
 
-The runtime has numbers, strings, booleans (`yes` and `no`), `void`, procedures, allocated memory buffers, mutable lists, and mutable string-keyed tables.
+The runtime has numbers, strings, booleans (`yes` and `no`), `void`, procedures, allocated memory buffers, fixed-size arrays, dynamic lists, string-keyed tables, and coroutines.
 
 ```y_
 stash name = "Ada"
@@ -61,6 +61,30 @@ ensure doit
     writescrn >^ "Cleanup always runs"
 done
 ```
+
+## Coroutines
+
+Create a resumable procedure instance with `coroutine(procedure, arguments...)`. The procedure starts on the first `resume(generator)` call. Each `yield value` suspends it and returns that value to the caller; the next resume continues after the yield. `give value` finishes the coroutine and returns its final value from that resume. `coroutinedone(generator)` checks completion, and `iscoroutine(value)` checks the value type. Coroutine execution preserves local variables and supports yields inside `when`, `repeatwhile`, and `lpdo` blocks.
+
+```y_
+define count_from(start)
+    stash current = start
+    yield current
+    current = current + 1
+    yield current
+    give current
+done
+
+stash counter = coroutine(count_from, 5)
+writescrn >^ resume(counter)
+writescrn >^ resume(counter)
+writescrn >^ resume(counter)
+writescrn >^ coroutinedone(counter)
+```
+
+## Bytecode engine
+
+Y_ compiles expression trees into cached stack bytecode and executes them with an internal virtual machine. The expression instruction set includes value pushes, variable loads, unary and binary operations, procedure calls, short-circuit jumps, and halt. This bytecode VM is used by normal Y_ expression evaluation. Whole-program bytecode files and statement-level bytecode execution are still in progress; the statement scheduler remains the AST interpreter.
 
 ## Operators
 
@@ -146,4 +170,4 @@ The prompt must be a quoted string. End-of-file before any characters are read r
 
 Run `./ylang` with no arguments to evaluate one-line snippets in a persistent environment. Run `./ylang path/to/script.ysrc` to execute a source file.
 
-Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Fixed-size arrays, coroutines, bytecode compilation, structured exceptions, and explicit module exports/imports remain planned features and are not yet supported. Dynamic lists and string-keyed tables are supported.
+Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. The expression bytecode VM is implemented, while whole-program bytecode compilation remains in progress.
