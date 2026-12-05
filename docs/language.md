@@ -4,7 +4,7 @@ Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`;
 
 ## Values and variables
 
-The runtime has numbers, strings, booleans (`yes` and `no`), `void`, procedures, and allocated memory buffers.
+The runtime has numbers, strings, booleans (`yes` and `no`), `void`, procedures, allocated memory buffers, mutable lists, and mutable string-keyed tables.
 
 ```y_
 stash name = "Ada"
@@ -110,4 +110,4 @@ The prompt must be a quoted string. End-of-file before any characters are read r
 
 Run `./ylang` with no arguments to evaluate one-line snippets in a persistent environment. Run `./ylang path/to/script.ysrc` to execute a source file.
 
-Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Tables, arrays/lists, coroutines, bytecode compilation, structured exceptions, and explicit module exports/imports remain planned features and are not yet supported.
+Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Fixed-size arrays, coroutines, bytecode compilation, structured exceptions, and explicit module exports/imports remain planned features and are not yet supported. Dynamic lists and string-keyed tables are supported.
