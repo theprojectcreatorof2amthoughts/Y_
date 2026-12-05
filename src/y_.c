@@ -34,6 +34,8 @@ typedef struct Expr Expr;
 typedef struct Stmt Stmt;
 typedef struct Function Function;
 typedef struct Env Env;
+typedef struct Coroutine Coroutine;
+typedef struct CoroutineFrame CoroutineFrame;
 typedef enum {
     BC_PUSH_VALUE, BC_LOAD, BC_UNARY, BC_BINARY, BC_CALL,
     BC_SHORT_AND, BC_SHORT_OR, BC_DEFINE, BC_HALT
@@ -48,7 +50,7 @@ typedef struct Collection Collection;
 typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE } ValueKind;
 typedef struct Value {
     ValueKind kind;
-    union { double number; char *string; bool boolean; Function *function; Memory *memory; Collection *collection; } as;
+    union { double number; char *string; bool boolean; Function *function; Memory *memory; Collection *collection; Coroutine *coroutine; } as;
 } Value;
 struct Collection { bool table; Value *items; char **keys; size_t count, capacity; };
 
@@ -57,6 +59,22 @@ struct Env {
     char **names; Value *values; unsigned char *number_types;
     size_t count, capacity; Env *parent;
     char **exports; size_t export_count, export_capacity;
+};
+typedef enum { CF_BLOCK, CF_WHILE, CF_LPDO } CoroutineFrameKind;
+struct CoroutineFrame {
+    CoroutineFrameKind kind;
+    Stmt *next;
+    Stmt *loop;
+    Env *env;
+    size_t iterations;
+    bool waiting_body;
+};
+struct Coroutine {
+    Function *function;
+    Env *env;
+    CoroutineFrame *frames;
+    size_t frame_count, frame_capacity;
+    bool done;
 };
 
 typedef enum { E_VALUE, E_VARIABLE, E_UNARY, E_BINARY, E_CALL } ExprKind;
@@ -78,7 +96,7 @@ struct Expr {
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
                S_EMBEDDED_INCLUDE, S_ADEQUIT, S_IMPORT, S_EXPORT,
-               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY } StmtKind;
+               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD } StmtKind;
 struct Stmt {
     StmtKind kind;
     int line;
@@ -97,6 +115,7 @@ struct Stmt {
         struct { Expr *condition; Stmt *body; } loop;
         struct { Stmt *initializer; Expr *condition; Stmt *update; Stmt *body; } for_loop;
         struct { Stmt *body; char *name; Stmt *handler; Stmt *finally_body; } try_stmt;
+        Expr *yielded;
     } as;
 };
 
@@ -616,6 +635,13 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             expect(p, T_RPAREN, "expected ')' after lpdo header");
             stmt->as.for_loop.body = parse_block(p, false);
             expect_keyword(p, "done");
+        } else if (match_keyword(p, "yield")) {
+            stmt = new_stmt(S_YIELD, start.line, start.column);
+            if (peek(p)->kind != T_SEMI && !keyword(p, "done") &&
+                !keyword(p, "else") && !keyword(p, "rescue") && !keyword(p, "ensure"))
+                stmt->as.yielded = parse_expression(p, 1);
+            else
+                report_error_at(start.line, start.column, "yield requires a value (use 'void' to yield no value)");
         } else if (match_keyword(p, "give")) {
             stmt = new_stmt(S_RETURN, start.line, start.column);
             if (peek(p)->kind != T_SEMI && !keyword(p, "done") && peek(p)->kind != T_EOF)
@@ -762,7 +788,8 @@ static bool is_builtin_name(const char *name) {
         "upper","lower","contains","startswith","endswith","substring","replace",
         "repeat","reverse","charat","isfinite","isnan","hypot","atan2","radians",
         "degrees","sum","average","clamp","lerp","timeo",
-        "readfile","writefile","appendfile","fileexists","raise"
+        "readfile","writefile","appendfile","fileexists","raise",
+        "coroutine","resume","iscoroutine","coroutinedone"
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (strcmp(name, names[i]) == 0) return true;
@@ -808,6 +835,9 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
             }
             case S_RETURN:
                 if (s->as.returned.value) analyze_expression(s->as.returned.value, scope);
+                break;
+            case S_YIELD:
+                if (s->as.yielded) analyze_expression(s->as.yielded, scope);
                 break;
             case S_IF:
                 analyze_expression(s->as.conditional.condition, scope);
@@ -909,6 +939,7 @@ static void write_value(FILE *out, Value value) {
         case V_LIST: fprintf(out, "<list:%zu>", value.as.collection->count); break;
         case V_ARRAY: fprintf(out, "<array:%zu>", value.as.collection->count); break;
         case V_TABLE: fprintf(out, "<table:%zu>", value.as.collection->count); break;
+        case V_COROUTINE: fputs("<coroutine>", out); break;
     }
 }
 
@@ -977,7 +1008,9 @@ static Value call_function(Expr *expr, Env *env) {
                   strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
                   strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
                   strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
-                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0;
+                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0 || strcmp(name, "coroutine") == 0 ||
+                  strcmp(name, "resume") == 0 || strcmp(name, "iscoroutine") == 0 ||
+                  strcmp(name, "coroutinedone") == 0;
     }
     Value callee = builtin ? nil_value() : evaluate(expr->as.call.callee, env);
     Value *args = expr->as.call.count ? calloc(expr->as.call.count, sizeof(Value)) : NULL;
@@ -1348,6 +1381,7 @@ static Value call_function(Expr *expr, Env *env) {
                 case V_LIST: type_name = "list"; break;
                 case V_ARRAY: type_name = "array"; break;
                 case V_TABLE: type_name = "table"; break;
+                case V_COROUTINE: type_name = "coroutine"; break;
             }
             Value result = { .kind = V_STRING, .as.string = copy_range(type_name, strlen(type_name)) };
             free(args); return result;
@@ -1535,6 +1569,7 @@ static Value interpolate_string(const char *source, Env *env, int line) {
                     case V_LIST: snprintf(number, sizeof(number), "<list:%zu>", value->as.collection->count); break;
                     case V_ARRAY: snprintf(number, sizeof(number), "<array:%zu>", value->as.collection->count); break;
                     case V_TABLE: snprintf(number, sizeof(number), "<table:%zu>", value->as.collection->count); break;
+                    case V_COROUTINE: insert = "<coroutine>"; break;
                 }
                 size_t part = strlen(insert);
                 while (length + part + 1 > capacity) {
@@ -1584,6 +1619,7 @@ static Value apply_binary(Expr *expr, Value left, Value right, Env *env) {
         else if (equal && left.kind == V_MEMORY) equal = left.as.memory == right.as.memory;
         else if (equal && (left.kind == V_LIST || left.kind == V_ARRAY || left.kind == V_TABLE))
             equal = left.as.collection == right.as.collection;
+        else if (equal && left.kind == V_COROUTINE) equal = left.as.coroutine == right.as.coroutine;
         return (Value){ .kind = V_BOOL, .as.boolean = strcmp(op, "==") == 0 ? equal : !equal };
     }
     if (strcmp(op, "..") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
