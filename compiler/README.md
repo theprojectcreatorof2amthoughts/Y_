@@ -30,7 +30,7 @@ Use `--module` to build a platform-native `.ysrm` shared library instead of a st
 gyy --module library.ysrc helpers.ysrc -o library.ysrm
 ~~~
 
-The first `.ysrc` file is the module entry. Additional `.ysrc`, `.hly`, and `.yaq` files are bundled and initialized in the same Y_ environment, just like ordinary multi-file `gyy` builds. The module exports the versioned C ABI symbols `y_module_abi_version`, `y_module_name`, and `y_module_run`. Y++ loads it with `ylang++ --y-module library.ysrm program.ysrcpp`. A `.ysrm` is native to its build platform and architecture.
+The first `.ysrc` file is the module entry. Additional `.ysrc`, `.hly`, and `.yaq` files are bundled and initialized in the same Y_ environment, just like ordinary multi-file `gyy` builds. The module exports the versioned C ABI symbols `y_module_abi_version`, `y_module_name`, and `y_module_run`. Y++ loads it with `ylang++ --y-module library.ysrm program.ysrpp`. A `.ysrm` is native to its build platform and architecture.
 
 This initial module ABI executes a Y_ module in its own Y_ runtime environment. It does not yet expose Y_ variables or procedures as Y++ values; cross-language function/value exports are a later ABI layer.
 
