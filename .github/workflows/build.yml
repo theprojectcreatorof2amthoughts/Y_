@@ -26,6 +26,8 @@ jobs:
         run: make test-lpdo
       - name: Test text file I/O
         run: make test-file-io
+      - name: Test lists and tables
+        run: make test-collections
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
