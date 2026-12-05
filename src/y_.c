@@ -47,7 +47,7 @@ typedef struct {
 } BytecodeInstruction;
 
 typedef struct Collection Collection;
-typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE } ValueKind;
+typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE, V_COROUTINE } ValueKind;
 typedef struct Value {
     ValueKind kind;
     union { double number; char *string; bool boolean; Function *function; Memory *memory; Collection *collection; Coroutine *coroutine; } as;
