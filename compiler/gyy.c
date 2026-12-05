@@ -32,7 +32,8 @@ static void usage(FILE *f) {
           "       " DRIVER_NAME " <input.ll> [-o output] [-O0|-O1|-O2|-O3]\n"
           "Options: --check, -c, -o FILE, " COMPILER_OPTION " PATH, -O0..-O3, -Wall, -Wextra,\n"
           "         --optimize=0..3, --warn-all, --warn-extra, --debug-info,\n"
-          "         --module builds a loadable Y_ module (.ycm); -c emits a relocatable object file\n"\n          "         -Wpedantic, -Werror, -Wno-WARNING, -Werror=WARNING, -g\n"
+          "         --module builds a loadable Y_ module (.ycm); -c emits a relocatable object file\n"
+          "         -Wpedantic, -Werror, -Wno-WARNING, -Werror=WARNING, -g\n"
           "Modules share one environment and are linked into one executable.\n", f);
 }
 static char *dupstr(const char *s) {
@@ -204,7 +205,8 @@ int main(int argc,char**argv) {
         if(!strcmp(argv[i],"--help")||!strcmp(argv[i],"-h")){usage(stdout);return 0;}
         else if(!strcmp(argv[i],"--version")){puts(DRIVER_VERSION);return 0;}
         else if(!strcmp(argv[i],"--check"))check_only=1;
-        else if(!strcmp(argv[i],"-c"))compile_only=1;\n        else if(!strcmp(argv[i],"--module"))is_module=1;
+        else if(!strcmp(argv[i],"-c"))compile_only=1;
+        else if(!strcmp(argv[i],"--module"))is_module=1;
         else if(!strcmp(argv[i],"-o")){if(++i>=argc){fputs("gyy: error: missing filename after -o\n",stderr);return 2;}outarg=argv[i];}
         else if(!strcmp(argv[i],COMPILER_OPTION)){if(++i>=argc){fputs("gyy: error: missing path after --clang\n",stderr);return 2;}clang=argv[i];}
         else if(!strncmp(argv[i],"-O",2)){if(strcmp(argv[i],"-O0")&&strcmp(argv[i],"-O1")&&strcmp(argv[i],"-O2")&&strcmp(argv[i],"-O3")){fprintf(stderr,"gyy: error: invalid optimization option '%s'\n",argv[i]);return 2;}opt=argv[i];}
