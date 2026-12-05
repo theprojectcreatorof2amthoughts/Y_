@@ -1,6 +1,6 @@
 # Y_ Language Guide
 
-Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`; statements can be separated by newlines or semicolons. Comments begin with `##` and continue to the end of the line.
+Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`; statements can be separated by newlines or semicolons. Comments begin with `$#` and continue to the end of the line. The earlier `##` comment form remains accepted for compatibility.
 
 ## Values and variables
 
