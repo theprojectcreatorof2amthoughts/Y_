@@ -2205,6 +2205,135 @@ static Result execute_bytecode(BytecodeProgram *program, Env *env) {
     return (Result){0};
 }
 
+static void collect_expression_ids(Expr *expr, Expr **map, size_t capacity) {
+    if (!expr || expr->id >= capacity || map[expr->id]) return;
+    map[expr->id] = expr;
+    switch (expr->kind) {
+        case E_UNARY: collect_expression_ids(expr->as.unary.right, map, capacity); break;
+        case E_BINARY:
+            collect_expression_ids(expr->as.binary.left, map, capacity);
+            collect_expression_ids(expr->as.binary.right, map, capacity);
+            break;
+        case E_CALL:
+            collect_expression_ids(expr->as.call.callee, map, capacity);
+            for (size_t i = 0; i < expr->as.call.count; ++i)
+                collect_expression_ids(expr->as.call.args[i], map, capacity);
+            break;
+        default: break;
+    }
+}
+
+static void collect_statement_ids(Stmt *stmt, Stmt **statements, size_t statement_capacity,
+                                 Expr **expressions, size_t expression_capacity) {
+    for (; stmt; stmt = stmt->next) {
+        if (stmt->id < statement_capacity) statements[stmt->id] = stmt;
+        switch (stmt->kind) {
+            case S_LOCAL: case S_ASSIGN:
+                collect_expression_ids(stmt->as.variable.value, expressions, expression_capacity);
+                break;
+            case S_EXPR: case S_OUTPUT: case S_ERROR_OUTPUT:
+            case S_INCLUDE: case S_ADEQUIT:
+                collect_expression_ids(stmt->as.expression, expressions, expression_capacity);
+                break;
+            case S_MEMORY:
+                collect_expression_ids(stmt->as.memory.size, expressions, expression_capacity);
+                break;
+            case S_FUNCTION:
+                collect_statement_ids(stmt->as.function.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_RETURN:
+                collect_expression_ids(stmt->as.returned.value, expressions, expression_capacity);
+                break;
+            case S_IF:
+                collect_expression_ids(stmt->as.conditional.condition, expressions, expression_capacity);
+                collect_statement_ids(stmt->as.conditional.yes, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.conditional.no, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_WHILE:
+                collect_expression_ids(stmt->as.loop.condition, expressions, expression_capacity);
+                collect_statement_ids(stmt->as.loop.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_LPDO:
+                collect_statement_ids(stmt->as.for_loop.initializer, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_expression_ids(stmt->as.for_loop.condition, expressions, expression_capacity);
+                collect_statement_ids(stmt->as.for_loop.update, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.for_loop.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_TRY:
+                collect_statement_ids(stmt->as.try_stmt.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.try_stmt.handler, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.try_stmt.finally_body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_YIELD:
+                collect_expression_ids(stmt->as.yielded, expressions, expression_capacity);
+                break;
+            default: break;
+        }
+    }
+}
+
+static bool write_u32_le(FILE *file, uint32_t value) {
+    unsigned char bytes[4] = {
+        (unsigned char)value, (unsigned char)(value >> 8),
+        (unsigned char)(value >> 16), (unsigned char)(value >> 24)
+    };
+    return fwrite(bytes, 1, sizeof(bytes), file) == sizeof(bytes);
+}
+
+static bool write_u64_le(FILE *file, uint64_t value) {
+    unsigned char bytes[8];
+    for (unsigned i = 0; i < 8; ++i) bytes[i] = (unsigned char)(value >> (i * 8));
+    return fwrite(bytes, 1, sizeof(bytes), file) == sizeof(bytes);
+}
+
+static bool read_u32_le(FILE *file, uint32_t *value) {
+    unsigned char b[4];
+    if (fread(b, 1, sizeof(b), file) != sizeof(b)) return false;
+    *value = (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+             ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+    return true;
+}
+
+static bool read_u64_le(FILE *file, uint64_t *value) {
+    unsigned char b[8];
+    if (fread(b, 1, sizeof(b), file) != sizeof(b)) return false;
+    *value = 0;
+    for (unsigned i = 0; i < 8; ++i) *value |= (uint64_t)b[i] << (i * 8);
+    return true;
+}
+
+static bool write_bytecode_file(const char *path, const char *source, BytecodeProgram *program) {
+    FILE *file = fopen(path, "wb");
+    if (!file) { fprintf(stderr, "%s: error: %s\\n", path, strerror(errno)); return false; }
+    size_t source_length = strlen(source);
+    bool ok = fwrite("YBC1", 1, 4, file) == 4 &&
+              write_u64_le(file, (uint64_t)source_length) &&
+              write_u64_le(file, (uint64_t)program->count) &&
+              fwrite(source, 1, source_length, file) == source_length;
+    for (size_t i = 0; i < program->count && ok; ++i) {
+        BytecodeInstruction *instruction = &program->instructions[i];
+        uint32_t expr_id = instruction->expression ? instruction->expression->id : 0;
+        uint32_t stmt_id = instruction->statement ? instruction->statement->id : 0;
+        unsigned char opcode = (unsigned char)instruction->opcode;
+        ok = fwrite(&opcode, 1, 1, file) == 1 &&
+             write_u32_le(file, expr_id) && write_u32_le(file, stmt_id) &&
+             write_u64_le(file, (uint64_t)instruction->target);
+    }
+    if (fclose(file)) ok = false;
+    if (!ok) fprintf(stderr, "%s: error: failed to write bytecode file\\n", path);
+    return ok;
+}
+
 static Value resume_coroutine(Coroutine *coroutine, int line) {
     if (!coroutine || coroutine->done) return nil_value();
     while (coroutine->bytecode && coroutine->pc < coroutine->bytecode->count &&
