@@ -62,6 +62,7 @@ target_compile_definitions(gyy PRIVATE
 target_compile_options(gyy PRIVATE -Wall -Wextra -Wpedantic)
 
 install(TARGETS ylang gyy RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES include/y_module.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 
 set(CPACK_PACKAGE_NAME "y-language")
 set(CPACK_PACKAGE_VENDOR "Y_ Project")
