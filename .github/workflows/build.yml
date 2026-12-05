@@ -28,6 +28,8 @@ jobs:
         run: make test-file-io
       - name: Test lists and tables
         run: make test-collections
+      - name: Test structured exceptions
+        run: make test-exceptions
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
