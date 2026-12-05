@@ -30,6 +30,8 @@ jobs:
         run: make test-collections
       - name: Test structured exceptions
         run: make test-exceptions
+      - name: Test explicit modules
+        run: make test-modules
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
