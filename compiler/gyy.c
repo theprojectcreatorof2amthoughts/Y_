@@ -32,7 +32,7 @@ static void usage(FILE *f) {
           "       " DRIVER_NAME " <input.ll> [-o output] [-O0|-O1|-O2|-O3]\n"
           "Options: --check, -c, -o FILE, " COMPILER_OPTION " PATH, -O0..-O3, -Wall, -Wextra,\n"
           "         --optimize=0..3, --warn-all, --warn-extra, --debug-info,\n"
-          "         -c emits a relocatable object file, -Wpedantic, -Werror, -Wno-WARNING, -Werror=WARNING, -g\n"
+          "         --module builds a loadable Y_ module (.ycm); -c emits a relocatable object file\n"\n          "         -Wpedantic, -Werror, -Wno-WARNING, -Werror=WARNING, -g\n"
           "Modules share one environment and are linked into one executable.\n", f);
 }
 static char *dupstr(const char *s) {
@@ -79,13 +79,13 @@ static int wrapper_file(const char*path,char **sources,char **inputs,size_t coun
     if(ok) ok=fputs("};\nstatic const char *const y_paths[] = {",f)>=0;
     for(size_t i=0;i<count&&ok;++i) ok=write_c_string(f,inputs[i])&&fputc(',',f)!=EOF;
     if (is_module && ok) {
-        ok = fputs("};\\n#ifdef _WIN32\\n#define Y_MODULE_EXPORT __declspec(dllexport)\\n#else\\n#define Y_MODULE_EXPORT __attribute__((visibility(\\"default\\")))\\n#endif\\n", f) >= 0;
-        if (ok) ok = fputs("Y_MODULE_EXPORT unsigned int y_module_abi_version(void) { return 1u; }\\nY_MODULE_EXPORT const char *y_module_name(void) { return ", f) >= 0
+        ok = fputs("};\n#ifdef _WIN32\n#define Y_MODULE_EXPORT __declspec(dllexport)\n#else\n#define Y_MODULE_EXPORT __attribute__((visibility(\"default\")))\n#endif\n", f) >= 0;
+        if (ok) ok = fputs("Y_MODULE_EXPORT unsigned int y_module_abi_version(void) { return 1u; }\nY_MODULE_EXPORT const char *y_module_name(void) { return ", f) >= 0
             && write_c_string(f, inputs[entry])
-            && fputs("; }\\nY_MODULE_EXPORT int y_module_run(void) { return y_program_run_sources(y_sources, y_paths, ", f) >= 0
-            && fprintf(f, "%lu, %lu); }\\n", (unsigned long)count, (unsigned long)entry) >= 0;
+            && fputs("; }\nY_MODULE_EXPORT int y_module_run(void) { return y_program_run_sources(y_sources, y_paths, ", f) >= 0
+            && fprintf(f, "%lu, %lu); }\n", (unsigned long)count, (unsigned long)entry) >= 0;
     } else if (ok) {
-        ok = fprintf(f,"};\\nint main(void) { return y_program_run_sources(y_sources, y_paths, %lu, %lu); }\\n",
+        ok = fprintf(f,"};\nint main(void) { return y_program_run_sources(y_sources, y_paths, %lu, %lu); }\n",
                      (unsigned long)count,(unsigned long)entry)>=0;
     }
     if(fclose(f))ok=0;
