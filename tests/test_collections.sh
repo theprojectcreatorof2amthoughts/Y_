@@ -37,7 +37,7 @@ writescrn >^ isarray(fixed)
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
-expected="$(printf 'list\n3\n2\n4\n3\nsecond\n4\ntable\nY_\nyes\n2\n2\nyes\nyes')"
+expected="$(printf 'list\n3\n2\n4\n3\nsecond\n4\ntable\nY_\nyes\n2\n2\nyes\nyes\narray\n3\nmiddle\nunset\nyes')"
 if [ "$(cat "$output")" != "$expected" ]; then
     cat "$output"
     cat "$errors" >&2
