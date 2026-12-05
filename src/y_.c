@@ -4,6 +4,7 @@
 #include <math.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,6 +78,7 @@ struct Coroutine {
 
 typedef enum { E_VALUE, E_VARIABLE, E_UNARY, E_BINARY, E_CALL } ExprKind;
 struct Expr {
+    uint32_t id;
     ExprKind kind;
     int line;
     int column;
@@ -96,6 +98,7 @@ typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_
                S_EMBEDDED_INCLUDE, S_ADEQUIT, S_IMPORT, S_EXPORT,
                S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD } StmtKind;
 struct Stmt {
+    uint32_t id;
     StmtKind kind;
     int line;
     int column;
@@ -117,6 +120,8 @@ struct Stmt {
     } as;
 };
 
+static uint32_t next_expr_id;
+static uint32_t next_stmt_id;
 static bool failed;
 static bool exception_pending;
 static Value pending_exception;
@@ -394,13 +399,13 @@ static bool expect_keyword(Parser *p, const char *name) {
 static Expr *new_expr(ExprKind kind, int line, int column) {
     Expr *expr = calloc(1, sizeof(*expr));
     if (!expr) { fputs("out of memory\n", stderr); exit(2); }
-    expr->kind = kind; expr->line = line; expr->column = column; return expr;
+    expr->id = ++next_expr_id; expr->kind = kind; expr->line = line; expr->column = column; return expr;
 }
 
 static Stmt *new_stmt(StmtKind kind, int line, int column) {
     Stmt *stmt = calloc(1, sizeof(*stmt));
     if (!stmt) { fputs("out of memory\n", stderr); exit(2); }
-    stmt->kind = kind; stmt->line = line; stmt->column = column; return stmt;
+    stmt->id = ++next_stmt_id; stmt->kind = kind; stmt->line = line; stmt->column = column; return stmt;
 }
 
 static Expr *parse_expression(Parser *p, int minimum);
