@@ -841,7 +841,6 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 analyze_statements(s->as.try_stmt.finally_body, scope);
                 break;
             }
-            case S_IMPORT: case S_EXPORT:
             case S_EMBEDDED_INCLUDE: case S_BREAK:
                 break;
         }
