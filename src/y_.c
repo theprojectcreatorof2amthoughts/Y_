@@ -34,6 +34,15 @@ typedef struct Expr Expr;
 typedef struct Stmt Stmt;
 typedef struct Function Function;
 typedef struct Env Env;
+typedef enum {
+    BC_PUSH_VALUE, BC_LOAD, BC_UNARY, BC_BINARY, BC_CALL,
+    BC_SHORT_AND, BC_SHORT_OR, BC_DEFINE, BC_HALT
+} BytecodeOpcode;
+typedef struct {
+    BytecodeOpcode opcode;
+    Expr *expression;
+    size_t target;
+} BytecodeInstruction;
 
 typedef struct Collection Collection;
 typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE } ValueKind;
@@ -62,6 +71,9 @@ struct Expr {
         struct { char *op; Expr *left, *right; } binary;
         struct { Expr *callee; Expr **args; size_t count; } call;
     } as;
+    BytecodeInstruction *bytecode;
+    size_t bytecode_count, bytecode_capacity;
+    bool bytecode_ready;
 };
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
@@ -1550,43 +1562,20 @@ static Value interpolate_string(const char *source, Env *env, int line) {
     return (Value){ .kind = V_STRING, .as.string = result };
 }
 
-static Value evaluate(Expr *expr, Env *env) {
-    if (!expr || failed) return nil_value();
-    if (expr->kind == E_VALUE) {
-        if (expr->as.value.kind == V_STRING)
-            return interpolate_string(expr->as.value.as.string, env, expr->line);
-        return expr->as.value;
-    }
-    if (expr->kind == E_VARIABLE) {
-        Value *value = find_value(env, expr->as.name);
-        if (!value) { report_error_at(expr->line, expr->column, "use of an undefined variable"); return nil_value(); }
-        return *value;
-    }
-    if (expr->kind == E_CALL) return call_function(expr, env);
-    if (expr->kind == E_UNARY) {
-        Value right = evaluate(expr->as.unary.right, env);
-        if (strcmp(expr->as.unary.op, "invert") == 0) return (Value){ .kind = V_BOOL, .as.boolean = !truthy(right) };
-        double number; if (!number_value(right, &number, expr->line)) return nil_value();
-        return (Value){ .kind = V_NUMBER, .as.number = -number };
-    }
+static Value apply_binary(Expr *expr, Value left, Value right, Env *env) {
     const char *op = expr->as.binary.op;
     if (strcmp(op, "define=") == 0) {
         if (expr->as.binary.left->kind != E_VARIABLE) {
             report_error_at(expr->line, expr->column, "define = expects a variable name on its left");
             return nil_value();
         }
-        Value expected = evaluate(expr->as.binary.right, env);
-        if (expected.kind != V_BOOL) {
+        if (right.kind != V_BOOL) {
             report_error_at(expr->line, expr->column, "define = expects yes or no on its right");
             return nil_value();
         }
         bool is_declared = find_value(env, expr->as.binary.left->as.name) != NULL;
-        return (Value){ .kind = V_BOOL, .as.boolean = is_declared == expected.as.boolean };
+        return (Value){ .kind = V_BOOL, .as.boolean = is_declared == right.as.boolean };
     }
-    Value left = evaluate(expr->as.binary.left, env);
-    if (strcmp(op, "both") == 0) return truthy(left) ? evaluate(expr->as.binary.right, env) : left;
-    if (strcmp(op, "either") == 0) return truthy(left) ? left : evaluate(expr->as.binary.right, env);
-    Value right = evaluate(expr->as.binary.right, env);
     if (strcmp(op, "==") == 0 || strcmp(op, "~=") == 0) {
         bool equal = left.kind == right.kind;
         if (equal && left.kind == V_NUMBER) equal = left.as.number == right.as.number;
@@ -1600,18 +1589,22 @@ static Value evaluate(Expr *expr, Env *env) {
     if (strcmp(op, "..") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
         size_t a_len = strlen(left.as.string), b_len = strlen(right.as.string);
         char *joined = malloc(a_len + b_len + 1);
-        if (!joined) { fputs("out of memory\n", stderr); exit(2); }
+        if (!joined) { fputs("out of memory\\n", stderr); exit(2); }
         memcpy(joined, left.as.string, a_len);
         memcpy(joined + a_len, right.as.string, b_len + 1);
         return (Value){ .kind = V_STRING, .as.string = joined };
     }
     if (strcmp(op, "+") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
         size_t a = strlen(left.as.string), b = strlen(right.as.string);
-        char *joined = malloc(a + b + 1); memcpy(joined, left.as.string, a); memcpy(joined + a, right.as.string, b + 1);
+        char *joined = malloc(a + b + 1);
+        if (!joined) { fputs("out of memory\\n", stderr); exit(2); }
+        memcpy(joined, left.as.string, a);
+        memcpy(joined + a, right.as.string, b + 1);
         return (Value){ .kind = V_STRING, .as.string = joined };
     }
     double a, b;
-    if (!numeric_operand(left, &a, expr->line) || !numeric_operand(right, &b, expr->line)) return nil_value();
+    if (!numeric_operand(left, &a, expr->line) || !numeric_operand(right, &b, expr->line))
+        return nil_value();
     if (strcmp(op, "<") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a < b };
     if (strcmp(op, "<=") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a <= b };
     if (strcmp(op, ">") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a > b };
@@ -1624,21 +1617,133 @@ static Value evaluate(Expr *expr, Env *env) {
         if (!isfinite(result)) { report_error_at(expr->line, expr->column, "exponentiation produced a non-finite result"); return nil_value(); }
         return (Value){ .kind = V_NUMBER, .as.number = result };
     }
-    if (strcmp(op, "/") == 0) {
+    if (strcmp(op, "/") == 0 || strcmp(op, "//") == 0 || strcmp(op, "%") == 0) {
         if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
-        return (Value){ .kind = V_NUMBER, .as.number = a / b };
-    }
-    if (strcmp(op, "//") == 0) {
-        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
-        return (Value){ .kind = V_NUMBER, .as.number = floor(a / b) };
-    }
-    if (strcmp(op, "%") == 0) {
-        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
+        if (strcmp(op, "/") == 0) return (Value){ .kind = V_NUMBER, .as.number = a / b };
+        if (strcmp(op, "//") == 0) return (Value){ .kind = V_NUMBER, .as.number = floor(a / b) };
         return (Value){ .kind = V_NUMBER, .as.number = fmod(a, b) };
     }
+    report_error_at(expr->line, expr->column, "unknown bytecode binary operator");
     return nil_value();
 }
 
+static void emit_bytecode(Expr *expr, BytecodeOpcode opcode, size_t target) {
+    if (expr->bytecode_count == expr->bytecode_capacity) {
+        size_t capacity = expr->bytecode_capacity ? expr->bytecode_capacity * 2 : 8;
+        BytecodeInstruction *grown = realloc(expr->bytecode, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        expr->bytecode = grown;
+        expr->bytecode_capacity = capacity;
+    }
+    expr->bytecode[expr->bytecode_count++] = (BytecodeInstruction){ opcode, expr, target };
+}
+
+static void compile_expression_bytecode(Expr *expr) {
+    if (!expr || expr->bytecode_ready) return;
+    switch (expr->kind) {
+        case E_VALUE:
+            emit_bytecode(expr, BC_PUSH_VALUE, 0);
+            break;
+        case E_VARIABLE:
+            emit_bytecode(expr, BC_LOAD, 0);
+            break;
+        case E_CALL:
+            emit_bytecode(expr, BC_CALL, 0);
+            break;
+        case E_UNARY:
+            compile_expression_bytecode(expr->as.unary.right);
+            emit_bytecode(expr, BC_UNARY, 0);
+            break;
+        case E_BINARY:
+            if (strcmp(expr->as.binary.op, "define=") == 0) {
+                compile_expression_bytecode(expr->as.binary.right);
+                emit_bytecode(expr, BC_DEFINE, 0);
+            } else if (strcmp(expr->as.binary.op, "both") == 0 ||
+                       strcmp(expr->as.binary.op, "either") == 0) {
+                compile_expression_bytecode(expr->as.binary.left);
+                size_t jump = expr->bytecode_count;
+                emit_bytecode(expr, strcmp(expr->as.binary.op, "both") == 0 ? BC_SHORT_AND : BC_SHORT_OR, 0);
+                compile_expression_bytecode(expr->as.binary.right);
+                expr->bytecode[jump].target = expr->bytecode_count;
+            } else {
+                compile_expression_bytecode(expr->as.binary.left);
+                compile_expression_bytecode(expr->as.binary.right);
+                emit_bytecode(expr, BC_BINARY, 0);
+            }
+            break;
+    }
+    emit_bytecode(expr, BC_HALT, 0);
+    expr->bytecode_ready = true;
+}
+
+static Value evaluate(Expr *expr, Env *env) {
+    if (!expr || failed) return nil_value();
+    compile_expression_bytecode(expr);
+    Value *stack = calloc(expr->bytecode_count + 1, sizeof(Value));
+    if (!stack) { fputs("out of memory\\n", stderr); exit(2); }
+    size_t top = 0, pc = 0;
+    while (pc < expr->bytecode_count && !failed && !exception_pending) {
+        BytecodeInstruction instruction = expr->bytecode[pc++];
+        Expr *node = instruction.expression;
+        switch (instruction.opcode) {
+            case BC_PUSH_VALUE:
+                stack[top++] = node->as.value.kind == V_STRING
+                    ? interpolate_string(node->as.value.as.string, env, node->line)
+                    : node->as.value;
+                break;
+            case BC_LOAD: {
+                Value *value = find_value(env, node->as.name);
+                if (!value) report_error_at(node->line, node->column, "use of an undefined variable");
+                else stack[top++] = *value;
+                break;
+            }
+            case BC_CALL:
+                stack[top++] = call_function(node, env);
+                break;
+            case BC_UNARY: {
+                Value right = top ? stack[--top] : nil_value();
+                if (strcmp(node->as.unary.op, "invert") == 0)
+                    stack[top++] = (Value){ .kind = V_BOOL, .as.boolean = !truthy(right) };
+                else {
+                    double number;
+                    if (number_value(right, &number, node->line))
+                        stack[top++] = (Value){ .kind = V_NUMBER, .as.number = -number };
+                    else stack[top++] = nil_value();
+                }
+                break;
+            }
+            case BC_BINARY: {
+                Value right = top ? stack[--top] : nil_value();
+                Value left = top ? stack[--top] : nil_value();
+                stack[top++] = apply_binary(node, left, right, env);
+                break;
+            }
+            case BC_DEFINE: {
+                Value expected = top ? stack[--top] : nil_value();
+                stack[top++] = apply_binary(node, nil_value(), expected, env);
+                break;
+            }
+            case BC_SHORT_AND:
+                if (!top) stack[top++] = nil_value();
+                if (!truthy(stack[top - 1])) pc = instruction.target;
+                else --top;
+                break;
+            case BC_SHORT_OR:
+                if (!top) stack[top++] = nil_value();
+                if (truthy(stack[top - 1])) pc = instruction.target;
+                else --top;
+                break;
+            case BC_HALT: {
+                Value result = top ? stack[top - 1] : nil_value();
+                free(stack);
+                return result;
+            }
+        }
+    }
+    Value result = top ? stack[top - 1] : nil_value();
+    free(stack);
+    return result;
+}
 static Result execute(Stmt *stmt, Env *env) {
     if (failed) return (Result){0};
     switch (stmt->kind) {
