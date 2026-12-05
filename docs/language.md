@@ -35,6 +35,19 @@ done
 
 `define procedure_name(...)` declares a procedure with positional parameters and closures over its defining environment. `give` returns a value. `when` starts a branch, `doit` starts its body, `else` is optional, and `done` closes it. `repeatwhile` starts a loop body with `execute`; `escape` exits a loop. Each loop has a safety limit of one million iterations.
 
+## Typed numeric variables and counted loops
+
+Use `!#integ` for finite whole-number variables and `!#decim` for finite numeric variables. Both declarations use `==` for their initial value. Assignments continue to enforce the declared type.
+
+```y_
+!#integ r == 8
+lpdo(!#integ t == 4; t < r; t+)
+    writescrn >^ t
+done
+```
+
+`lpdo(initializer; condition; update)` runs its initializer once, checks the condition before each iteration, and applies the update after each completed body. The update shorthand `t+` adds one; `t-` subtracts one. The body closes with `done`, and `escape` exits the loop. Like `repeatwhile`, `lpdo` has a one-million-iteration safety limit. Use `t+` with an increasing condition such as `t < r`, or `t-` with a decreasing condition such as `t > 0`.
+
 ## Operators
 
 Original operators remain unchanged: `+`, `-`, `*`, `/`, `%`, `==`, `~=`, `<`, `<=`, `>`, `>=`, `both`, `either`, and `invert`.

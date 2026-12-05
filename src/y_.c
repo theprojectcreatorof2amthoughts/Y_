@@ -25,7 +25,7 @@ typedef enum {
     T_EOF, T_NAME, T_CUSTOM, T_NUMBER, T_STRING, T_LPAREN, T_RPAREN,
     T_COMMA, T_SEMI, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
     T_ASSIGN, T_EQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_POWER, T_IDIV, T_CONCAT, T_OUTPUT, T_ERROR_OUTPUT,
-    T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT
+    T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT, T_INTEG, T_DECIM
 } TokenKind;
 
 typedef struct { TokenKind kind; char *text; double number; int line; int column; } Token;
@@ -42,7 +42,7 @@ typedef struct {
 } Value;
 
 struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; };
-struct Env { char **names; Value *values; size_t count, capacity; Env *parent; };
+struct Env { char **names; Value *values; unsigned char *number_types; size_t count, capacity; Env *parent; };
 
 typedef enum { E_VALUE, E_VARIABLE, E_UNARY, E_BINARY, E_CALL } ExprKind;
 struct Expr {
@@ -60,14 +60,14 @@ struct Expr {
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
                S_EMBEDDED_INCLUDE, S_ADEQUIT,
-               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_BREAK } StmtKind;
+               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK } StmtKind;
 struct Stmt {
     StmtKind kind;
     int line;
     int column;
     Stmt *next;
     union {
-        struct { char *name; Expr *value; } variable;
+        struct { char *name; Expr *value; unsigned char number_type; } variable;
         Expr *expression;
         struct { char *name; Expr *size; } memory;
         char *embedded_library;
@@ -75,6 +75,7 @@ struct Stmt {
         struct { Expr *value; } returned;
         struct { Expr *condition; Stmt *yes, *no; } conditional;
         struct { Expr *condition; Stmt *body; } loop;
+        struct { Stmt *initializer; Expr *condition; Stmt *update; Stmt *body; } for_loop;
     } as;
 };
 
@@ -224,6 +225,18 @@ static void tokenize(Parser *parser, const char *source) {
                 add_token(parser, token);
                 continue;
             }
+            if (directive_length == 5 && strncmp(start, "integ", 5) == 0) {
+                token.kind = T_INTEG;
+                token.text = copy_range(start, directive_length);
+                add_token(parser, token);
+                continue;
+            }
+            if (directive_length == 5 && strncmp(start, "decim", 5) == 0) {
+                token.kind = T_DECIM;
+                token.text = copy_range(start, directive_length);
+                add_token(parser, token);
+                continue;
+            }
             if (directive_length == 6 && strncmp(start, "libinc", 6) == 0) {
                 token.kind = T_LIBINC;
                 token.text = copy_range(start, directive_length);
@@ -244,7 +257,7 @@ static void tokenize(Parser *parser, const char *source) {
                 continue;
             }
             if (directive_length != 6 || strncmp(start, "inclib", 6) != 0) {
-                report_error(line, "unknown directive; expected !#libinc, !#adeq, or !#inclib");
+                report_error(line, "unknown directive; expected !#integ, !#decim, !#libinc, !#adeq, or !#inclib");
                 break;
             }
             while (*cursor == ' ' || *cursor == '\t') ++cursor;
@@ -352,6 +365,28 @@ static Stmt *new_stmt(StmtKind kind, int line, int column) {
 
 static Expr *parse_expression(Parser *p, int minimum);
 
+static Stmt *parse_typed_declaration(Parser *p) {
+    Token type = *peek(p);
+    unsigned char number_type = 0;
+    if (match(p, T_INTEG)) number_type = 1;
+    else if (match(p, T_DECIM)) number_type = 2;
+    else {
+        report_error_at(type.line, type.column, "expected !#integ or !#decim");
+        return NULL;
+    }
+    Token name = *peek(p);
+    if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
+        report_error_at(peek(p)->line, peek(p)->column, "expected a variable name after numeric type");
+        return NULL;
+    }
+    if (!expect(p, T_EQ, "expected '==' after typed variable name")) return NULL;
+    Stmt *stmt = new_stmt(S_LOCAL, type.line, type.column);
+    stmt->as.variable.name = name.text;
+    stmt->as.variable.number_type = number_type;
+    stmt->as.variable.value = parse_expression(p, 1);
+    return stmt;
+}
+
 static Expr *parse_primary(Parser *p) {
     Token token = *peek(p);
     if (match(p, T_NUMBER)) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_NUMBER; e->as.value.as.number = token.number; return e; }
@@ -457,7 +492,9 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
         size_t before = p->at;
         Stmt *stmt = NULL;
         Token start = *peek(p);
-        if (match_keyword(p, "stash")) {
+        if (peek(p)->kind == T_INTEG || peek(p)->kind == T_DECIM) {
+            stmt = parse_typed_declaration(p);
+        } else if (match_keyword(p, "stash")) {
             if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
                 report_error_at(peek(p)->line, peek(p)->column, "expected a variable name after stash");
                 if (check_only) { synchronize_parser(p); continue; }
@@ -497,6 +534,37 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
             stmt->as.loop.condition = parse_expression(p, 1);
             expect_keyword(p, "execute");
             stmt->as.loop.body = parse_block(p, false);
+            expect_keyword(p, "done");
+        } else if (match_keyword(p, "lpdo")) {
+            stmt = new_stmt(S_LPDO, start.line, start.column);
+            expect(p, T_LPAREN, "expected '(' after lpdo");
+            stmt->as.for_loop.initializer = parse_typed_declaration(p);
+            expect(p, T_SEMI, "expected ';' after lpdo initializer");
+            stmt->as.for_loop.condition = parse_expression(p, 1);
+            expect(p, T_SEMI, "expected ';' after lpdo condition");
+            Token update_name = *peek(p);
+            if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
+                report_error_at(peek(p)->line, peek(p)->column, "expected a loop variable before '+' or '-'");
+            } else if (match(p, T_PLUS) || match(p, T_MINUS)) {
+                Token operation = *previous(p);
+                Stmt *update = new_stmt(S_ASSIGN, update_name.line, update_name.column);
+                update->as.variable.name = update_name.text;
+                Expr *left = new_expr(E_VARIABLE, update_name.line, update_name.column);
+                left->as.name = update_name.text;
+                Expr *right = new_expr(E_VALUE, operation.line, operation.column);
+                right->as.value.kind = V_NUMBER;
+                right->as.value.as.number = 1.0;
+                Expr *value = new_expr(E_BINARY, update_name.line, update_name.column);
+                value->as.binary.op = operation.kind == T_PLUS ? "+" : "-";
+                value->as.binary.left = left;
+                value->as.binary.right = right;
+                update->as.variable.value = value;
+                stmt->as.for_loop.update = update;
+            } else {
+                report_error_at(peek(p)->line, peek(p)->column, "expected '+' or '-' after the lpdo loop variable");
+            }
+            expect(p, T_RPAREN, "expected ')' after lpdo header");
+            stmt->as.for_loop.body = parse_block(p, false);
             expect_keyword(p, "done");
         } else if (match_keyword(p, "give")) {
             stmt = new_stmt(S_RETURN, start.line, start.column);
@@ -570,14 +638,39 @@ static Value *find_value(Env *env, const char *name) {
     return NULL;
 }
 
-static void define_value(Env *env, const char *name, Value value) {
-    for (size_t i = 0; i < env->count; ++i) if (strcmp(env->names[i], name) == 0) { env->values[i] = value; return; }
+static unsigned char *find_number_type(Env *env, const char *name) {
+    for (Env *scope = env; scope; scope = scope->parent)
+        for (size_t i = 0; i < scope->count; ++i)
+            if (strcmp(scope->names[i], name) == 0) return &scope->number_types[i];
+    return NULL;
+}
+
+static bool valid_number_type(Value value, unsigned char number_type) {
+    if (number_type == 0) return true;
+    if (value.kind != V_NUMBER || !isfinite(value.as.number)) return false;
+    return number_type != 1 || floor(value.as.number) == value.as.number;
+}
+
+static void define_value_typed(Env *env, const char *name, Value value, unsigned char number_type) {
+    for (size_t i = 0; i < env->count; ++i) if (strcmp(env->names[i], name) == 0) {
+        env->values[i] = value;
+        if (number_type) env->number_types[i] = number_type;
+        return;
+    }
     if (env->count == env->capacity) {
         env->capacity = env->capacity ? env->capacity * 2 : 8;
         env->names = realloc(env->names, env->capacity * sizeof(char *));
         env->values = realloc(env->values, env->capacity * sizeof(Value));
+        env->number_types = realloc(env->number_types, env->capacity * sizeof(unsigned char));
     }
-    env->names[env->count] = (char *)name; env->values[env->count++] = value;
+    env->names[env->count] = (char *)name;
+    env->values[env->count] = value;
+    env->number_types[env->count] = number_type;
+    ++env->count;
+}
+
+static void define_value(Env *env, const char *name, Value value) {
+    define_value_typed(env, name, value, 0);
 }
 
 
@@ -645,6 +738,12 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 analyze_expression(s->as.loop.condition, scope);
                 /* Loop bodies also execute in the current environment. */
                 analyze_statements(s->as.loop.body, scope);
+                break;
+            case S_LPDO:
+                analyze_statements(s->as.for_loop.initializer, scope);
+                analyze_expression(s->as.for_loop.condition, scope);
+                analyze_statements(s->as.for_loop.body, scope);
+                analyze_statements(s->as.for_loop.update, scope);
                 break;
             case S_INCLUDE: case S_ADEQUIT:
                 /* Their paths are expressions; imports are not executed by analysis. */
@@ -1151,11 +1250,27 @@ static Value evaluate(Expr *expr, Env *env) {
 static Result execute(Stmt *stmt, Env *env) {
     if (failed) return (Result){0};
     switch (stmt->kind) {
-        case S_LOCAL: define_value(env, stmt->as.variable.name, stmt->as.variable.value ? evaluate(stmt->as.variable.value, env) : nil_value()); break;
+        case S_LOCAL: {
+            Value value = stmt->as.variable.value ? evaluate(stmt->as.variable.value, env) : nil_value();
+            if (!valid_number_type(value, stmt->as.variable.number_type)) {
+                report_error_at(stmt->line, stmt->column,
+                    stmt->as.variable.number_type == 1 ? "!#integ requires a finite whole number" :
+                    "!#decim requires a finite number");
+                break;
+            }
+            define_value_typed(env, stmt->as.variable.name, value, stmt->as.variable.number_type);
+            break;
+        }
         case S_ASSIGN: {
             Value value = evaluate(stmt->as.variable.value, env);
             Value *slot = find_value(env, stmt->as.variable.name);
-            if (slot) *slot = value; else define_value(env, stmt->as.variable.name, value);
+            unsigned char *number_type = find_number_type(env, stmt->as.variable.name);
+            if (number_type && !valid_number_type(value, *number_type)) {
+                report_error_at(stmt->line, stmt->column,
+                    *number_type == 1 ? "!#integ variables only accept finite whole numbers" :
+                    "!#decim variables only accept finite numbers");
+            } else if (slot) *slot = value;
+            else define_value(env, stmt->as.variable.name, value);
             break;
         }
         case S_EXPR: (void)evaluate(stmt->as.expression, env); break;
@@ -1237,6 +1352,22 @@ static Result execute(Stmt *stmt, Env *env) {
                 Result result = execute_list(stmt->as.loop.body, env);
                 if (result.returned) return result;
                 if (result.broke) break;
+            }
+            break;
+        }
+        case S_LPDO: {
+            Result initialized = execute(stmt->as.for_loop.initializer, env);
+            if (initialized.returned) return initialized;
+            size_t iterations = 0;
+            while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed) {
+                if (++iterations > 1000000) {
+                    report_error_at(stmt->line, stmt->column, "lpdo iteration limit exceeded");
+                    break;
+                }
+                Result result = execute_list(stmt->as.for_loop.body, env);
+                if (result.returned) return result;
+                if (result.broke) break;
+                execute(stmt->as.for_loop.update, env);
             }
             break;
         }
