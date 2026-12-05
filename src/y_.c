@@ -36,7 +36,7 @@ typedef struct Function Function;
 typedef struct Env Env;
 
 typedef struct Collection Collection;
-typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_TABLE } ValueKind;
+typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE } ValueKind;
 typedef struct Value {
     ValueKind kind;
     union { double number; char *string; bool boolean; Function *function; Memory *memory; Collection *collection; } as;
@@ -680,7 +680,7 @@ static void define_value(Env *env, const char *name, Value value) {
 
 static bool is_builtin_name(const char *name) {
     static const char *const names[] = {
-        "list","listget","listset","listpush","listpop","table","tableget","tableset","tablehas","tablekeys","islist","istable",
+        "list","listget","listset","listpush","listpop","array","arrayget","arrayset","isarray","table","tableget","tableset","tablehas","tablekeys","islist","istable",
         "memread","memwrite","tostring","input","type","tonumber","length",
         "abs","sqrt","floor","ceil","round","pow","min","max","sin","cos",
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
@@ -810,6 +810,7 @@ static void write_value(FILE *out, Value value) {
         case V_FUNCTION: fputs("<function>", out); break;
         case V_MEMORY: fprintf(out, "<memory:%zu>", value.as.memory->size); break;
         case V_LIST: fprintf(out, "<list:%zu>", value.as.collection->count); break;
+        case V_ARRAY: fprintf(out, "<array:%zu>", value.as.collection->count); break;
         case V_TABLE: fprintf(out, "<table:%zu>", value.as.collection->count); break;
     }
 }
@@ -873,7 +874,9 @@ static Value call_function(Expr *expr, Env *env) {
         const char *name = expr->as.call.callee->as.name;
         builtin = strcmp(name, "list") == 0 || strcmp(name, "listget") == 0 ||
                   strcmp(name, "listset") == 0 || strcmp(name, "listpush") == 0 ||
-                  strcmp(name, "listpop") == 0 || strcmp(name, "table") == 0 ||
+                  strcmp(name, "listpop") == 0 || strcmp(name, "array") == 0 ||
+                  strcmp(name, "arrayget") == 0 || strcmp(name, "arrayset") == 0 ||
+                  strcmp(name, "isarray") == 0 || strcmp(name, "table") == 0 ||
                   strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
                   strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
                   strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
@@ -904,6 +907,38 @@ static Value call_function(Expr *expr, Env *env) {
             }
             Value result = { .kind = V_LIST, .as.collection = c };
             free(args); return result;
+        } else if (strcmp(name, "array") == 0 && (expr->as.call.count == 1 || expr->as.call.count == 2)) {
+            double size;
+            if (!number_value(args[0], &size, expr->line)) { free(args); return nil_value(); }
+            if (floor(size) != size || size < 0 || size > 1000000)
+                report_error_at(expr->line, expr->line, "array size must be a whole number from 0 to 1000000");
+            else {
+                Collection *c = calloc(1, sizeof(*c));
+                if (!c) { fputs("out of memory\\n", stderr); exit(2); }
+                c->count = c->capacity = (size_t)size;
+                c->items = calloc(c->count ? c->count : 1, sizeof(Value));
+                if (!c->items) { free(c); fputs("out of memory\\n", stderr); exit(2); }
+                for (size_t i = 0; i < c->count; ++i) c->items[i] = expr->as.call.count == 2 ? args[1] : nil_value();
+                Value result = { .kind = V_ARRAY, .as.collection = c };
+                free(args); return result;
+            }
+        } else if ((strcmp(name, "isarray") == 0) && expr->as.call.count == 1) {
+            Value result = { .kind = V_BOOL, .as.boolean = args[0].kind == V_ARRAY };
+            free(args); return result;
+        } else if ((strcmp(name, "arrayget") == 0) && expr->as.call.count == 2) {
+            double index;
+            if (args[0].kind != V_ARRAY || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "arrayget expects (array, integer index)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "array index out of bounds");
+            else { Value result = args[0].as.collection->items[(size_t)index]; free(args); return result; }
+        } else if ((strcmp(name, "arrayset") == 0) && expr->as.call.count == 3) {
+            double index;
+            if (args[0].kind != V_ARRAY || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "arrayset expects (array, integer index, value)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "array index out of bounds");
+            else { args[0].as.collection->items[(size_t)index] = args[2]; free(args); return nil_value(); }
         } else if (strcmp(name, "table") == 0 && expr->as.call.count == 0) {
             Collection *c = calloc(1, sizeof(*c));
             if (!c) { fputs("out of memory\\n", stderr); exit(2); }
@@ -1210,12 +1245,13 @@ static Value call_function(Expr *expr, Env *env) {
                 case V_FUNCTION: type_name = "function"; break;
                 case V_MEMORY: type_name = "memory"; break;
                 case V_LIST: type_name = "list"; break;
+                case V_ARRAY: type_name = "array"; break;
                 case V_TABLE: type_name = "table"; break;
             }
             Value result = { .kind = V_STRING, .as.string = copy_range(type_name, strlen(type_name)) };
             free(args); return result;
         } else if (strcmp(name, "length") == 0 && expr->as.call.count == 1) {
-            if (args[0].kind != V_STRING && args[0].kind != V_LIST && args[0].kind != V_TABLE)
+            if (args[0].kind != V_STRING && args[0].kind != V_LIST && args[0].kind != V_ARRAY && args[0].kind != V_TABLE)
                 report_error_at(expr->line, expr->column, "length expects a string, list, or table");
             else {
                 double count = args[0].kind == V_STRING ? (double)strlen(args[0].as.string) :
@@ -1396,6 +1432,7 @@ static Value interpolate_string(const char *source, Env *env, int line) {
                     case V_FUNCTION: insert = "<function>"; break;
                     case V_MEMORY: snprintf(number, sizeof(number), "<memory:%zu>", value->as.memory->size); break;
                     case V_LIST: snprintf(number, sizeof(number), "<list:%zu>", value->as.collection->count); break;
+                    case V_ARRAY: snprintf(number, sizeof(number), "<array:%zu>", value->as.collection->count); break;
                     case V_TABLE: snprintf(number, sizeof(number), "<table:%zu>", value->as.collection->count); break;
                 }
                 size_t part = strlen(insert);
@@ -1467,7 +1504,7 @@ static Value evaluate(Expr *expr, Env *env) {
         else if (equal && left.kind == V_STRING) equal = strcmp(left.as.string, right.as.string) == 0;
         else if (equal && left.kind == V_BOOL) equal = left.as.boolean == right.as.boolean;
         else if (equal && left.kind == V_MEMORY) equal = left.as.memory == right.as.memory;
-        else if (equal && (left.kind == V_LIST || left.kind == V_TABLE))
+        else if (equal && (left.kind == V_LIST || left.kind == V_ARRAY || left.kind == V_TABLE))
             equal = left.as.collection == right.as.collection;
         return (Value){ .kind = V_BOOL, .as.boolean = strcmp(op, "==") == 0 ? equal : !equal };
     }
