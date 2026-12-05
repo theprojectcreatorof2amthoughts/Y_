@@ -35,11 +35,13 @@ typedef struct Stmt Stmt;
 typedef struct Function Function;
 typedef struct Env Env;
 
-typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY } ValueKind;
-typedef struct {
+typedef struct Collection Collection;
+typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_TABLE } ValueKind;
+typedef struct Value {
     ValueKind kind;
-    union { double number; char *string; bool boolean; Function *function; Memory *memory; } as;
+    union { double number; char *string; bool boolean; Function *function; Memory *memory; Collection *collection; } as;
 } Value;
+struct Collection { bool table; Value *items; char **keys; size_t count, capacity; };
 
 struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; };
 struct Env { char **names; Value *values; unsigned char *number_types; size_t count, capacity; Env *parent; };
@@ -678,6 +680,7 @@ static void define_value(Env *env, const char *name, Value value) {
 
 static bool is_builtin_name(const char *name) {
     static const char *const names[] = {
+        "list","listget","listset","listpush","listpop","table","tableget","tableset","tablehas","tablekeys","islist","istable",
         "memread","memwrite","tostring","input","type","tonumber","length",
         "abs","sqrt","floor","ceil","round","pow","min","max","sin","cos",
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
@@ -806,6 +809,8 @@ static void write_value(FILE *out, Value value) {
         case V_BOOL: fputs(value.as.boolean ? "yes" : "no", out); break;
         case V_FUNCTION: fputs("<function>", out); break;
         case V_MEMORY: fprintf(out, "<memory:%zu>", value.as.memory->size); break;
+        case V_LIST: fprintf(out, "<list:%zu>", value.as.collection->count); break;
+        case V_TABLE: fprintf(out, "<table:%zu>", value.as.collection->count); break;
     }
 }
 
@@ -866,7 +871,13 @@ static Value call_function(Expr *expr, Env *env) {
     bool builtin = false;
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        builtin = strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0;
+        builtin = strcmp(name, "list") == 0 || strcmp(name, "listget") == 0 ||
+                  strcmp(name, "listset") == 0 || strcmp(name, "listpush") == 0 ||
+                  strcmp(name, "listpop") == 0 || strcmp(name, "table") == 0 ||
+                  strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
+                  strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
+                  strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
+                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0;
     }
     Value callee = builtin ? nil_value() : evaluate(expr->as.call.callee, env);
     Value *args = expr->as.call.count ? calloc(expr->as.call.count, sizeof(Value)) : NULL;
@@ -882,7 +893,114 @@ static Value call_function(Expr *expr, Env *env) {
     }
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        if (strcmp(name, "timeo") == 0) {
+        if (strcmp(name, "list") == 0) {
+            Collection *c = calloc(1, sizeof(*c));
+            if (!c) { fputs("out of memory\\n", stderr); exit(2); }
+            c->count = c->capacity = expr->as.call.count;
+            if (c->count) {
+                c->items = calloc(c->count, sizeof(Value));
+                if (!c->items) { free(c); fputs("out of memory\\n", stderr); exit(2); }
+                for (size_t i = 0; i < c->count; ++i) c->items[i] = args[i];
+            }
+            Value result = { .kind = V_LIST, .as.collection = c };
+            free(args); return result;
+        } else if (strcmp(name, "table") == 0 && expr->as.call.count == 0) {
+            Collection *c = calloc(1, sizeof(*c));
+            if (!c) { fputs("out of memory\\n", stderr); exit(2); }
+            c->table = true;
+            Value result = { .kind = V_TABLE, .as.collection = c };
+            free(args); return result;
+        } else if ((strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0) && expr->as.call.count == 1) {
+            Value result = { .kind = V_BOOL, .as.boolean =
+                strcmp(name, "islist") == 0 ? args[0].kind == V_LIST : args[0].kind == V_TABLE };
+            free(args); return result;
+        } else if (strcmp(name, "listget") == 0 && expr->as.call.count == 2) {
+            double index;
+            if (args[0].kind != V_LIST || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "listget expects (list, integer index)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "list index out of bounds");
+            else { Value result = args[0].as.collection->items[(size_t)index]; free(args); return result; }
+        } else if (strcmp(name, "listset") == 0 && expr->as.call.count == 3) {
+            double index;
+            if (args[0].kind != V_LIST || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "listset expects (list, integer index, value)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "list index out of bounds");
+            else { args[0].as.collection->items[(size_t)index] = args[2]; free(args); return nil_value(); }
+        } else if (strcmp(name, "listpush") == 0 && expr->as.call.count == 2) {
+            if (args[0].kind != V_LIST) report_error_at(expr->line, expr->column, "listpush expects (list, value)");
+            else {
+                Collection *c = args[0].as.collection;
+                if (c->count == c->capacity) {
+                    size_t cap = c->capacity ? c->capacity * 2 : 8;
+                    Value *grown = realloc(c->items, cap * sizeof(Value));
+                    if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+                    c->items = grown; c->capacity = cap;
+                }
+                c->items[c->count++] = args[1];
+                Value result = { .kind = V_NUMBER, .as.number = (double)c->count };
+                free(args); return result;
+            }
+        } else if (strcmp(name, "listpop") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_LIST) report_error_at(expr->line, expr->column, "listpop expects a list");
+            else {
+                Collection *c = args[0].as.collection;
+                if (!c->count) report_error_at(expr->line, expr->column, "cannot pop an empty list");
+                else { Value result = c->items[--c->count]; free(args); return result; }
+            }
+        } else if ((strcmp(name, "tableget") == 0 || strcmp(name, "tablehas") == 0) && expr->as.call.count == 2) {
+            if (args[0].kind != V_TABLE || args[1].kind != V_STRING)
+                report_error_at(expr->line, expr->column, "tableget/tablehas expect (table, string key)");
+            else {
+                Collection *c = args[0].as.collection;
+                size_t i = 0;
+                while (i < c->count && strcmp(c->keys[i], args[1].as.string) != 0) ++i;
+                if (strcmp(name, "tablehas") == 0) {
+                    Value result = { .kind = V_BOOL, .as.boolean = i < c->count };
+                    free(args); return result;
+                }
+                Value result = i < c->count ? c->items[i] : nil_value();
+                free(args); return result;
+            }
+        } else if (strcmp(name, "tableset") == 0 && expr->as.call.count == 3) {
+            if (args[0].kind != V_TABLE || args[1].kind != V_STRING)
+                report_error_at(expr->line, expr->column, "tableset expects (table, string key, value)");
+            else {
+                Collection *c = args[0].as.collection;
+                size_t i = 0;
+                while (i < c->count && strcmp(c->keys[i], args[1].as.string) != 0) ++i;
+                if (i == c->count) {
+                    if (c->count == c->capacity) {
+                        size_t cap = c->capacity ? c->capacity * 2 : 8;
+                        char **keys = realloc(c->keys, cap * sizeof(char *));
+                        if (!keys) { fputs("out of memory\\n", stderr); exit(2); }
+                        c->keys = keys;
+                        Value *items = realloc(c->items, cap * sizeof(Value));
+                        if (!items) { fputs("out of memory\\n", stderr); exit(2); }
+                        c->items = items; c->capacity = cap;
+                    }
+                    c->keys[i] = copy_range(args[1].as.string, strlen(args[1].as.string));
+                    ++c->count;
+                }
+                c->items[i] = args[2];
+                free(args); return nil_value();
+            }
+        } else if (strcmp(name, "tablekeys") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_TABLE) report_error_at(expr->line, expr->column, "tablekeys expects a table");
+            else {
+                Collection *source = args[0].as.collection;
+                Collection *keys = calloc(1, sizeof(*keys));
+                if (!keys) { fputs("out of memory\\n", stderr); exit(2); }
+                keys->count = keys->capacity = source->count;
+                keys->items = calloc(keys->count ? keys->count : 1, sizeof(Value));
+                if (!keys->items) { free(keys); fputs("out of memory\\n", stderr); exit(2); }
+                for (size_t i = 0; i < keys->count; ++i)
+                    keys->items[i] = (Value){ .kind = V_STRING, .as.string = copy_range(source->keys[i], strlen(source->keys[i])) };
+                Value result = { .kind = V_LIST, .as.collection = keys };
+                free(args); return result;
+            }
+        } else if (strcmp(name, "timeo") == 0) {
             double seconds = 0.0;
             if (expr->as.call.count != 1) {
                 report_error_at(expr->line, expr->column, "timeo expects exactly one duration in seconds");
@@ -1091,13 +1209,18 @@ static Value call_function(Expr *expr, Env *env) {
                 case V_BOOL: type_name = "boolean"; break;
                 case V_FUNCTION: type_name = "function"; break;
                 case V_MEMORY: type_name = "memory"; break;
+                case V_LIST: type_name = "list"; break;
+                case V_TABLE: type_name = "table"; break;
             }
             Value result = { .kind = V_STRING, .as.string = copy_range(type_name, strlen(type_name)) };
             free(args); return result;
         } else if (strcmp(name, "length") == 0 && expr->as.call.count == 1) {
-            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "length expects a string");
+            if (args[0].kind != V_STRING && args[0].kind != V_LIST && args[0].kind != V_TABLE)
+                report_error_at(expr->line, expr->column, "length expects a string, list, or table");
             else {
-                Value result = { .kind = V_NUMBER, .as.number = (double)strlen(args[0].as.string) };
+                double count = args[0].kind == V_STRING ? (double)strlen(args[0].as.string) :
+                               (double)args[0].as.collection->count;
+                Value result = { .kind = V_NUMBER, .as.number = count };
                 free(args); return result;
             }
         } else if (strcmp(name, "tonumber") == 0 && expr->as.call.count == 1) {
@@ -1342,6 +1465,8 @@ static Value evaluate(Expr *expr, Env *env) {
         else if (equal && left.kind == V_STRING) equal = strcmp(left.as.string, right.as.string) == 0;
         else if (equal && left.kind == V_BOOL) equal = left.as.boolean == right.as.boolean;
         else if (equal && left.kind == V_MEMORY) equal = left.as.memory == right.as.memory;
+        else if (equal && (left.kind == V_LIST || left.kind == V_TABLE))
+            equal = left.as.collection == right.as.collection;
         return (Value){ .kind = V_BOOL, .as.boolean = strcmp(op, "==") == 0 ? equal : !equal };
     }
     if (strcmp(op, "..") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
