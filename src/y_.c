@@ -1696,7 +1696,16 @@ static Result execute(Stmt *stmt, Env *env) {
                 prior = execute_list(stmt->as.try_stmt.handler, handler_env);
             }
             if (stmt->as.try_stmt.finally_body) {
+                bool had_exception = exception_pending;
+                Value saved_exception = pending_exception;
+                exception_pending = false;
                 Result final_result = execute_list(stmt->as.try_stmt.finally_body, env);
+                if (exception_pending) {
+                    /* An exception raised by ensure supersedes the pending one. */
+                } else if (had_exception) {
+                    exception_pending = true;
+                    pending_exception = saved_exception;
+                }
                 if (final_result.returned || final_result.broke) prior = final_result;
             }
             return prior;
@@ -1704,7 +1713,7 @@ static Result execute(Stmt *stmt, Env *env) {
         case S_IF: return execute_list(truthy(evaluate(stmt->as.conditional.condition, env)) ? stmt->as.conditional.yes : stmt->as.conditional.no, env);
         case S_WHILE: {
             size_t iterations = 0;
-            while (truthy(evaluate(stmt->as.loop.condition, env)) && !failed) {
+            while (truthy(evaluate(stmt->as.loop.condition, env)) && !failed && !exception_pending) {
                 if (++iterations > 1000000) { report_error_at(stmt->line, stmt->column, "loop iteration limit exceeded"); break; }
                 Result result = execute_list(stmt->as.loop.body, env);
                 if (result.returned) return result;
@@ -1718,7 +1727,7 @@ static Result execute(Stmt *stmt, Env *env) {
                 if (initialized.returned) return initialized;
             }
             size_t iterations = 0;
-            while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed) {
+            while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed && !exception_pending) {
                 if (++iterations > 1000000) {
                     report_error_at(stmt->line, stmt->column, "lpdo iteration limit exceeded");
                     break;
@@ -1759,6 +1768,13 @@ static bool run_source(const char *source, const char *path, Env *env) {
     if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
     if (check_only && program) analyze_statements(program, env);
     if (!check_only && !failed) execute_list(program, env);
+    if (!check_only && source_depth == 1 && exception_pending) {
+        fputs("uncaught exception: ", stderr);
+        write_value(stderr, pending_exception);
+        fputc('\\n', stderr);
+        report_error_at(1, 1, "uncaught exception");
+        exception_pending = false;
+    }
     active_path = old_path;
     active_source = old_source;
     --source_depth;
@@ -1833,6 +1849,8 @@ int y_program_main(int argc, char **argv) {
     fputs("Y_ interactive mode (Ctrl-D to exit)\n", stdout);
     while (fputs("y_> ", stdout), fflush(stdout), fgets(line, sizeof(line), stdin)) {
         failed = false;
+        exception_pending = false;
+        pending_exception = nil_value();
         if (!run_source(line, "<repl>", globals)) failed = false;
     }
     return 0;
