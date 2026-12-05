@@ -178,7 +178,10 @@ static int compile(const char*clang,const char*out,const char*opt,char **inputs,
     args[a++]="-std=c11";args[a++]="-Wall";args[a++]="-Wextra";args[a++]="-Wpedantic";
     args[a++]=(char*)opt;if(debug)args[a++]="-g";
     if (is_module) { args[a++]="-shared";
-#ifndef _WIN32\n        args[a++]="-fPIC";\n#endif\n    }
+#ifndef _WIN32
+        args[a++]="-fPIC";
+#endif
+    }
     for(size_t i=0;i<warning_count;++i)args[a++]=(char*)warnings[i];
     if(!is_ir) {
         args[a++]="-I";args[a++]=inc;
