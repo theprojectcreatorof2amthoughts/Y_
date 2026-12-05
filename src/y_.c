@@ -683,7 +683,8 @@ static bool is_builtin_name(const char *name) {
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
         "upper","lower","contains","startswith","endswith","substring","replace",
         "repeat","reverse","charat","isfinite","isnan","hypot","atan2","radians",
-        "degrees","sum","average","clamp","lerp","timeo"
+        "degrees","sum","average","clamp","lerp","timeo",
+        "readfile","writefile","appendfile","fileexists"
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (strcmp(name, names[i]) == 0) return true;
@@ -865,7 +866,7 @@ static Value call_function(Expr *expr, Env *env) {
     bool builtin = false;
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        builtin = strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0;
+        builtin = strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0;
     }
     Value callee = builtin ? nil_value() : evaluate(expr->as.call.callee, env);
     Value *args = expr->as.call.count ? calloc(expr->as.call.count, sizeof(Value)) : NULL;
@@ -1170,6 +1171,55 @@ static Value call_function(Expr *expr, Env *env) {
             else {
                 memory_write(args[0].as.memory, (size_t)index, (unsigned char)byte);
                 free(args); return nil_value();
+            }
+        } else if (strcmp(name, "fileexists") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "fileexists expects one path string");
+            else {
+                FILE *file = fopen(args[0].as.string, "rb");
+                bool exists = file != NULL;
+                if (file) fclose(file);
+                Value result = { .kind = V_BOOL, .as.boolean = exists };
+                free(args); return result;
+            }
+        } else if ((strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0) && expr->as.call.count == 2) {
+            if (args[0].kind != V_STRING || args[1].kind != V_STRING) {
+                report_error_at(expr->line, expr->column, "writefile/appendfile expect a path string and a content string");
+            } else {
+                FILE *file = fopen(args[0].as.string, strcmp(name, "writefile") == 0 ? "wb" : "ab");
+                if (!file) report_error_at(expr->line, expr->column, "could not open file for writing");
+                else {
+                    size_t length = strlen(args[1].as.string);
+                    bool ok = fwrite(args[1].as.string, 1, length, file) == length;
+                    if (fclose(file) != 0) ok = false;
+                    if (!ok) report_error_at(expr->line, expr->column, "failed while writing file");
+                    else { free(args); return nil_value(); }
+                }
+            }
+        } else if (strcmp(name, "readfile") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "readfile expects one path string");
+            else {
+                FILE *file = fopen(args[0].as.string, "rb");
+                if (!file) report_error_at(expr->line, expr->column, "could not open file for reading");
+                else if (fseek(file, 0, SEEK_END) != 0) {
+                    fclose(file); report_error_at(expr->line, expr->column, "could not determine file size");
+                } else {
+                    long size = ftell(file);
+                    if (size < 0 || size > 16777216 || fseek(file, 0, SEEK_SET) != 0) {
+                        fclose(file); report_error_at(expr->line, expr->column, "file is too large or could not be read");
+                    } else {
+                        char *contents = malloc((size_t)size + 1);
+                        if (!contents) { fclose(file); fputs("out of memory\\n", stderr); exit(2); }
+                        size_t got = fread(contents, 1, (size_t)size, file);
+                        bool ok = got == (size_t)size && !ferror(file);
+                        fclose(file);
+                        if (!ok) { free(contents); report_error_at(expr->line, expr->column, "failed while reading file"); }
+                        else {
+                            contents[size] = '\\0';
+                            Value result = { .kind = V_STRING, .as.string = contents };
+                            free(args); return result;
+                        }
+                    }
+                }
             }
         } else if (strcmp(name, "tostring") == 0 && expr->as.call.count == 1) {
             char buffer[128];
