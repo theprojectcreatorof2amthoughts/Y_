@@ -48,6 +48,20 @@ done
 
 `lpdo(initializer; condition; update)` runs its typed initializer once, checks the condition before each iteration, and applies the update after each completed body. To loop over a variable that already exists, omit the initializer: `lpdo(condition; update)`. The update shorthand `t+` adds one; `t-` subtracts one. The body closes with `done`, and `escape` exits the loop. Like `repeatwhile`, `lpdo` has a one-million-iteration safety limit. Use `t+` with an increasing condition such as `t < r`, or `t-` with a decreasing condition such as `t > 0`. Numeric comparisons and arithmetic accept numeric strings (including text returned by `!#inptype`); the original variable remains a string until an arithmetic update assigns a number.
 
+## Structured exceptions
+
+Use `attempt` with an optional `rescue name doit` handler and optional `ensure doit` cleanup block. At least one of `rescue` or `ensure` is required. `raise(value)` throws any Y_ value; the nearest enclosing rescue receives it in the named variable. An uncaught exception is reported and makes the program fail. The ensure block runs whether the attempt succeeds, is rescued, or propagates an exception.
+
+```y_
+attempt
+    raise("something went wrong")
+rescue problem doit
+    writescrn >^ "Recovered: /:problem:/"
+ensure doit
+    writescrn >^ "Cleanup always runs"
+done
+```
+
 ## Operators
 
 Original operators remain unchanged: `+`, `-`, `*`, `/`, `%`, `==`, `~=`, `<`, `<=`, `>`, `>=`, `both`, `either`, and `invert`.
