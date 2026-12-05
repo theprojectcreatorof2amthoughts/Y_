@@ -1208,7 +1208,7 @@ static Value call_function(Expr *expr, Env *env) {
                         fclose(file); report_error_at(expr->line, expr->column, "file is too large or could not be read");
                     } else {
                         char *contents = malloc((size_t)size + 1);
-                        if (!contents) { fclose(file); fputs("out of memory\\n", stderr); exit(2); }
+                        if (!contents) { fclose(file); fputs("out of memory\n", stderr); exit(2); }
                         size_t got = fread(contents, 1, (size_t)size, file);
                         bool ok = got == (size_t)size && !ferror(file);
                         fclose(file);
