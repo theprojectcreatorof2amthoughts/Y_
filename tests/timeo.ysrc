@@ -1,0 +1,4 @@
+$# This is a full-line Y_ comment
+stash delay = 0.025 $# The duration can be a decimal stored in a variable
+timeo(delay)
+writescrn >^ "timeo-ok"

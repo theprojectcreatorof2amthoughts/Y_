@@ -7,7 +7,7 @@
 ## For Other Users
 YXX can be mixed with Y_, if you are looking for YXX, go to [this repository](https://github.com/theprojectcreatorof2amthoughts/YPP).
 ## Introduction
-Y_ is a modular scripting language implemented in portable C11. It uses its own custom vocabulary and adds richer operators, extended string processing, numeric and geometry helpers, and expanded math built-ins.
+Y_ is a modular scripting language implemented in portable C11. It uses its own custom vocabulary and adds richer operators, extended string processing, numeric and geometry helpers, and expanded math built-ins. The `timeo(seconds)` built-in provides fractional-second pauses.
 
 ## Build and run
 
@@ -56,7 +56,7 @@ writescrn >^ memread(!$scratch, 0)
 
 `!#inclib %stdlib/math.hly%` and similar paths import `.hly` Header Library Y files embedded in the executable at build time. `!#libinc "path.hly"` loads and executes an external `.hly` Header Library Y file from disk. Both `!#inclib` and `!#libinc` accept `.hly` libraries: `!#inclib` selects a build-embedded module, while `!#libinc` reads a file at runtime. The old `.yl` extension is no longer supported. `!#adeq "path.yaq"` loads an external Adequit into the current program environment; an Adequit can import `.hly` libraries, calculate values, and define procedures for the `.ysrc` program to use. Adequits execute in the caller's environment, so their procedures and variables are available after the import. Example: `./ylang examples/adequit_demo.ysrc` runs a short program that imports `examples/quicktools.yaq`; that Adequit loads `stdlib/math.hly` and exposes reusable procedures. `.yaq` files are executable Adequits, while `.hly` means Header Library Y.
 
-`!#inptype("prompt")` displays the prompt, reads one line from standard input, and returns the entered text as a string; use `!#inptype("")` for input without a prompt. Comments start with `##`. Y_ uses `stash` for variables, `define` for procedures, `give` for returned values, `when` / `doit` / `else` / `done` for branches, and `repeatwhile` / `execute` / `done` for loops. Boolean values are `yes` and `no`, the empty value is `void`, and boolean operators are `both`, `either`, and `invert`. `name define = yes` checks whether a variable name is bound, independently of its value.
+`!#inptype("prompt")` displays the prompt, reads one line from standard input, and returns the entered text as a string; use `!#inptype("")` for input without a prompt. Comments start with `$#` and continue to the end of the line; the earlier `##` form remains accepted for compatibility. Y_ uses `stash` for variables, `define` for procedures, `give` for returned values, `when` / `doit` / `else` / `done` for branches, and `repeatwhile` / `execute` / `done` for loops. Boolean values are `yes` and `no`, the empty value is `void`, and boolean operators are `both`, `either`, and `invert`. `name define = yes` checks whether a variable name is bound, independently of its value.
 
 ## HTML with Y_
 
