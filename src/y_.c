@@ -490,10 +490,11 @@ static void synchronize_parser(Parser *p) {
     }
 }
 
-static Stmt *parse_block(Parser *p, bool stop_at_else) {
+static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
     Stmt *head = NULL, **tail = &head;
     while (peek(p)->kind != T_EOF && !keyword(p, "done") &&
-           !(stop_at_else && (keyword(p, "else") || keyword(p, "rescue") || keyword(p, "ensure"))) &&
+           !(stop_at_else && keyword(p, "else")) &&
+           !(stop_at_try && (keyword(p, "rescue") || keyword(p, "ensure"))) &&
            (!failed || check_only)) {
         if (match(p, T_SEMI)) continue;
         size_t before = p->at;
@@ -531,7 +532,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
             expect_keyword(p, "done");
         } else if (match_keyword(p, "attempt")) {
             stmt = new_stmt(S_TRY, start.line, start.column);
-            stmt->as.try_stmt.body = parse_block(p, true);
+            stmt->as.try_stmt.body = parse_block_mode(p, false, true);
             if (match_keyword(p, "rescue")) {
                 Token error_name = *peek(p);
                 if (!expect(p, T_NAME, "expected an exception variable after rescue")) {
@@ -540,7 +541,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
                 }
                 stmt->as.try_stmt.name = error_name.text;
                 expect_keyword(p, "doit");
-                stmt->as.try_stmt.handler = parse_block(p, true);
+                stmt->as.try_stmt.handler = parse_block_mode(p, false, true);
             }
             if (match_keyword(p, "ensure")) {
                 expect_keyword(p, "doit");
@@ -654,6 +655,10 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
         }
     }
     return head;
+}
+
+static Stmt *parse_block(Parser *p, bool stop_at_else) {
+    return parse_block_mode(p, stop_at_else, false);
 }
 
 static Env *new_env(Env *parent) { Env *env = calloc(1, sizeof(*env)); if (!env) exit(2); env->parent = parent; return env; }
