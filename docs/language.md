@@ -82,9 +82,22 @@ writescrn >^ resume(counter)
 writescrn >^ coroutinedone(counter)
 ```
 
-## Bytecode engine
+## Bytecode compiler and virtual machine
 
-Y_ compiles expression trees into cached stack bytecode and executes them with an internal virtual machine. The expression instruction set includes value pushes, variable loads, unary and binary operations, procedure calls, short-circuit jumps, and halt. This bytecode VM is used by normal Y_ expression evaluation. Whole-program bytecode files and statement-level bytecode execution are still in progress; the statement scheduler remains the AST interpreter.
+Y_ compiles expressions and statement control flow into bytecode and executes them with an internal virtual machine. Expression instructions include value pushes, variable loads, unary and binary operations, procedure calls, short-circuit jumps, and halt. Statement instructions include executing atomic statements, conditional jumps, unconditional jumps, returns, and yields. Branches and counted/conditional loops are compiled to jumps rather than recursively interpreted AST blocks. User procedures are compiled when declared and run through the statement VM.
+
+Coroutines keep a bytecode program counter and resume at the instruction after each `yield`. Branches and loops inside a coroutine are bytecode control flow, so suspension works inside nested `when`, `repeatwhile`, and `lpdo` blocks.
+
+### YBC1 bytecode files
+
+Compile a source file into a portable YBC1 bytecode bundle, then execute it with `ylang`:
+
+```sh
+ylang --compile-bytecode program.ysrc -o program.ybc
+ylang program.ybc
+```
+
+YBC1 stores a versioned header, the source section used for source mapping and operand reconstruction, and a little-endian instruction stream containing opcodes, AST operand IDs, and jump targets. The loader validates the header, size limits, opcodes, operand references, and jump targets before executing the stored instruction stream. The first format intentionally retains the source section because this VM version still uses parsed expression/statement nodes as operands; it is a portable bytecode bundle, not yet a source-independent, AST-free executable.
 
 ## Operators
 
