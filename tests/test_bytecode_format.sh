@@ -36,4 +36,11 @@ if ./ylang "$bad_file" > /dev/null 2>&1; then
     echo "FAIL: malformed YBC header was accepted" >&2
     exit 1
 fi
-echo "PASS: YBC1 serialization, bytecode loading, execution, and malformed-header rejection"
+cp "$bytecode_file" "$bad_file"
+source_size="$(wc -c < "$source_file" | tr -d ' ')"
+printf '\\000' | dd of="$bad_file" bs=1 seek="$((20 + source_size))" count=1 conv=notrunc 2>/dev/null
+if ./ylang "$bad_file" > /dev/null 2>&1; then
+    echo "FAIL: unsupported YBC opcode was accepted" >&2
+    exit 1
+fi
+echo "PASS: YBC1 serialization, bytecode loading, execution, and malformed-file rejection"
