@@ -1,6 +1,6 @@
 # Y_ Language Guide
 
-Y_ is an interpreted language with its own vocabulary. Source files use `.yc`; statements can be separated by newlines or semicolons. Comments begin with `##` and continue to the end of the line.
+Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`; statements can be separated by newlines or semicolons. Comments begin with `##` and continue to the end of the line.
 
 ## Values and variables
 
@@ -72,9 +72,9 @@ stash first_byte = memread(!$bytes, 0)
 !#inclib %stdlib/math.hly%
 ```
 
-`writescrn >^` prints one value and a newline to standard output. `errstate <^` prints one value and a newline to standard error without marking the program as failed. `memdesig` creates a zero-filled byte buffer up to 16 MiB; reads and writes use zero-based integer indexes. `!#inclib %path.hly%` imports a `.hly` Header Library Y file embedded in the executable at build time; its path can include folders. `!#libinc "path.hly"` loads an external `.hly` Header Library Y file directly from disk at runtime. Both `!#inclib` and `!#libinc` require `.hly`: `!#inclib` imports a build-embedded library, while `!#libinc` imports an external library file. The old `.yl` extension is no longer accepted. `!#adeq "path.yaq"` loads an external Adequit file into the current environment. Adequits can import `.hly` libraries, perform calculations, and define procedures that the importing `.yc` file can call.
+`writescrn >^` prints one value and a newline to standard output. `errstate <^` prints one value and a newline to standard error without marking the program as failed. `memdesig` creates a zero-filled byte buffer up to 16 MiB; reads and writes use zero-based integer indexes. `!#inclib %path.hly%` imports a `.hly` Header Library Y file embedded in the executable at build time; its path can include folders. `!#libinc "path.hly"` loads an external `.hly` Header Library Y file directly from disk at runtime. Both `!#inclib` and `!#libinc` require `.hly`: `!#inclib` imports a build-embedded library, while `!#libinc` imports an external library file. The old `.yl` extension is no longer accepted. `!#adeq "path.yaq"` loads an external Adequit file into the current environment. Adequits can import `.hly` libraries, perform calculations, and define procedures that the importing `.ysrc` file can call.
 
-### Header Library Y (`.hly`) and Adequits (`.yaq`)\n\n`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.\n\nAn **Adequit** is a `.yaq` executable helper file. Load it from a `.yc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.yc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.yc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.\n\n## Reading input
+### Header Library Y (`.hly`) and Adequits (`.yaq`)\n\n`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.\n\nAn **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.\n\n## Reading input
 
 Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. An empty prompt reads input without displaying anything:
 
@@ -87,6 +87,6 @@ The prompt must be a quoted string. End-of-file before any characters are read r
 
 ## Interactive mode
 
-Run `./y_` with no arguments to evaluate one-line snippets in a persistent environment. Run `./y_ path/to/script.yc` to execute a source file.
+Run `./y_` with no arguments to evaluate one-line snippets in a persistent environment. Run `./y_ path/to/script.ysrc` to execute a source file.
 
 Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Tables, coroutines, and bytecode compilation are not currently supported.

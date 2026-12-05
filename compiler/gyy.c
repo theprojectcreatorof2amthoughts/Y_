@@ -28,11 +28,11 @@
 
 static void usage(FILE *f) {
     fputs("gyy - Y_ native compiler (Clang backend)\n"
-          "Usage: " DRIVER_NAME " <main.yc> [module.yc|module.hly|module.yaq ...] [options]\n"
+          "Usage: " DRIVER_NAME " <main.ysrc> [module.ysrc|module.hly|module.yaq ...] [options]\n"
           "       " DRIVER_NAME " <input.ll> [-o output] [-O0|-O1|-O2|-O3]\n"
           "Options: --check, -c, -o FILE, " COMPILER_OPTION " PATH, -O0..-O3, -Wall, -Wextra,\n"
           "         --optimize=0..3, --warn-all, --warn-extra, --debug-info,\n"
-          "         --module builds a loadable Y_ module (.ycm); -c emits a relocatable object file\n"
+          "         --module builds a loadable Y_ module (.ysrm); -c emits a relocatable object file\n"
           "         -Wpedantic, -Werror, -Wno-WARNING, -Werror=WARNING, -g\n"
           "Modules share one environment and are linked into one executable.\n", f);
 }
@@ -118,20 +118,20 @@ static int check_sources(char **inputs, size_t count) {
             fprintf(stderr, "gyy: error: --check accepts Y_ source files, not '%s'\n", inputs[i]);
             goto fail;
         }
-        if (!has_extension(inputs[i], ".yc") &&
+        if (!has_extension(inputs[i], ".ysrc") &&
             !has_extension(inputs[i], ".hly") &&
             !has_extension(inputs[i], ".yaq")) {
             fprintf(stderr, "gyy: error: unsupported source file '%s' for --check\n", inputs[i]);
             goto fail;
         }
-        if (entry == SIZE_MAX && has_extension(inputs[i], ".yc")) entry = i;
+        if (entry == SIZE_MAX && has_extension(inputs[i], ".ysrc")) entry = i;
         owned[i] = read_source(inputs[i]);
         if (!owned[i]) goto fail;
         sources[i] = owned[i];
         paths[i] = inputs[i];
     }
     if (entry == SIZE_MAX) {
-        fputs("gyy: error: --check requires at least one .yc entry file\n", stderr);
+        fputs("gyy: error: --check requires at least one .ysrc entry file\n", stderr);
         goto fail;
     }
     {
@@ -151,8 +151,8 @@ static int compile(const char*clang,const char*out,const char*opt,char **inputs,
     size_t entry=0;
     if(!is_ir) {
         size_t main_count=0;
-        for(size_t i=0;i<count;++i) if(has_extension(inputs[i],".yc")){if(main_count==0)entry=i;++main_count;}
-        if(main_count==0){fputs("gyy: error: expected at least one .yc entry file\n",stderr);return 2;}
+        for(size_t i=0;i<count;++i) if(has_extension(inputs[i],".ysrc")){if(main_count==0)entry=i;++main_count;}
+        if(main_count==0){fputs("gyy: error: expected at least one .ysrc entry file\n",stderr);return 2;}
         for(size_t i=0;i<count;++i){sources[i]=read_source(inputs[i]);if(!sources[i])goto fail;}
         const char *source_paths[MAX_INPUTS];
         for(size_t i=0;i<count;++i) source_paths[i]=inputs[i];
@@ -226,7 +226,7 @@ int main(int argc,char**argv) {
         else if(argv[i][0]=='-'){fprintf(stderr,"gyy: error: unrecognized command-line option '%s'\n",argv[i]);return 2;}
         else {
             if(count==MAX_INPUTS){fputs("gyy: error: too many input files\n",stderr);return 2;}
-            if(!has_extension(argv[i],".yc")&&!has_extension(argv[i],".hly")&&!has_extension(argv[i],".yaq")&&!has_extension(argv[i],".ll")&&!has_extension(argv[i],".o")) {
+            if(!has_extension(argv[i],".ysrc")&&!has_extension(argv[i],".hly")&&!has_extension(argv[i],".yaq")&&!has_extension(argv[i],".ll")&&!has_extension(argv[i],".o")) {
                 fprintf(stderr,"gyy: error: unsupported input file type '%s'\n",argv[i]);return 2;
             }
             inputs[count++]=argv[i];
@@ -243,8 +243,9 @@ int main(int argc,char**argv) {
     }
     if(check_only) return check_sources(inputs, count);
     char *owned=NULL;
-    if(!outarg){owned=default_output(inputs[0]);outarg=owned; if (is_module && owned) { size_t n=strlen(owned)+5; char *mod=malloc(n); if(!mod){free(owned);return 2;} snprintf(mod,n,"%s.ycm",owned); free(owned); owned=mod; outarg=owned; }}
+    if(!outarg){owned=default_output(inputs[0]);outarg=owned; if (is_module && owned) { size_t n=strlen(owned)+6; char *mod=malloc(n); if(!mod){free(owned);return 2;} snprintf(mod,n,"%s.ysrm",owned); free(owned); owned=mod; outarg=owned; }}
     if(!outarg){fputs("gyy: error: unable to determine output filename\n",stderr);return 2;}
+    if(is_module && !has_extension(outarg,".ysrm")){fputs("gyy: error: --module output must use the .ysrm extension\\n",stderr);free(owned);return 2;}
     if(compile_only&&!has_extension(outarg,".o")){size_t n=strlen(outarg)+3;char *obj=malloc(n);if(!obj){free(owned);return 2;}snprintf(obj,n,"%s.o",outarg);free(owned);owned=obj;outarg=owned;}
     int result=compile(clang,outarg,opt,inputs,count,is_ir,compile_only,is_module,warnings,warning_count,debug);
     free(owned);return result;

@@ -8,13 +8,13 @@ check_errors() {
     rm -f "$binary"
 
     if [ "$mode" = "--check" ]; then
-        if ./gyy --check tests/multiple_errors.yc > /dev/null 2>"$output"; then
+        if ./gyy --check tests/multiple_errors.ysrc > /dev/null 2>"$output"; then
             echo "FAIL: gyy --check accepted a file with syntax errors"
             rm -f "$output" "$binary"
             exit 1
         fi
     else
-        if ./gyy tests/multiple_errors.yc -o "$binary" > /dev/null 2>"$output"; then
+        if ./gyy tests/multiple_errors.ysrc -o "$binary" > /dev/null 2>"$output"; then
             echo "FAIL: normal gyy compilation accepted a file with syntax errors"
             rm -f "$output" "$binary"
             exit 1
@@ -48,13 +48,13 @@ check_undefined_names() {
     rm -f "$binary"
 
     if [ "$mode" = "--check" ]; then
-        if ./gyy --check tests/undefined_names.yc > /dev/null 2>"$output"; then
+        if ./gyy --check tests/undefined_names.ysrc > /dev/null 2>"$output"; then
             echo "FAIL: --check accepted undefined names"
             rm -f "$output" "$binary"
             exit 1
         fi
     else
-        if ./gyy tests/undefined_names.yc -o "$binary" > /dev/null 2>"$output"; then
+        if ./gyy tests/undefined_names.ysrc -o "$binary" > /dev/null 2>"$output"; then
             echo "FAIL: compiler accepted undefined names"
             rm -f "$output" "$binary"
             exit 1

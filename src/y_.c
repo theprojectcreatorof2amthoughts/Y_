@@ -1228,7 +1228,7 @@ int y_program_main(int argc, char **argv) {
         printf("Y_ %s\n", Y_VERSION);
         return 0;
     }
-    if (argc > 2) { fprintf(stderr, "usage: %s [--version | script.yc]\n", argv[0]); return 2; }
+    if (argc > 2) { fprintf(stderr, "usage: %s [--version | script.ysrc]\n", argv[0]); return 2; }
     if (argc == 2) {
         char *source = read_entire_file(argv[1], NULL);
         if (!source) return 1;

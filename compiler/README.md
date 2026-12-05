@@ -1,18 +1,18 @@
 # gyy: Y_ native compiler
 
 `gyy` accepts one Y_ entry file plus any number of Y_ modules. Source files may use
-`.yc`, `.hly`, or `.yaq`. It compiles the whole set into one native executable.
+`.ysrc`, `.hly`, or `.yaq`. It compiles the whole set into one native executable.
 
 ```sh
 make
-gyy --check main.yc math.yc strings.hly tools.yaq
-gyy main.yc math.yc strings.hly tools.yaq --optimize=2 --warn-all -o app
+gyy --check main.ysrc math.ysrc strings.hly tools.yaq
+gyy main.ysrc math.ysrc strings.hly tools.yaq --optimize=2 --warn-all -o app
 ./app
 
 make test-diagnostics
 ```
 
-The first `.yc` file on the command line is the entry program. Any additional `.yc` files, along with `.hly` and `.yaq` files, are loaded as
+The first `.ysrc` file on the command line is the entry program. Any additional `.ysrc` files, along with `.hly` and `.yaq` files, are loaded as
 modules into the same global environment **before** the entry program runs. This
 allows the entry file to call procedures defined in any linked module. Module
 files are embedded in the executable; they do not need to be present when the
@@ -24,19 +24,19 @@ libraries embedded when the Y_ project is built.
 
 ## Building a loadable Y_ module
 
-Use `--module` to build a platform-native `.ycm` shared library instead of a standalone executable:
+Use `--module` to build a platform-native `.ysrm` shared library instead of a standalone executable:
 
 ~~~sh
-gyy --module library.yc helpers.yc -o library.ycm
+gyy --module library.ysrc helpers.ysrc -o library.ysrm
 ~~~
 
-The first `.yc` file is the module entry. Additional `.yc`, `.hly`, and `.yaq` files are bundled and initialized in the same Y_ environment, just like ordinary multi-file `gyy` builds. The module exports the versioned C ABI symbols `y_module_abi_version`, `y_module_name`, and `y_module_run`. Y++ loads it with `ylang++ --y-module library.ycm program.ycpp`. A `.ycm` is native to its build platform and architecture.
+The first `.ysrc` file is the module entry. Additional `.ysrc`, `.hly`, and `.yaq` files are bundled and initialized in the same Y_ environment, just like ordinary multi-file `gyy` builds. The module exports the versioned C ABI symbols `y_module_abi_version`, `y_module_name`, and `y_module_run`. Y++ loads it with `ylang++ --y-module library.ysrm program.ysrpp`. A `.ysrm` is native to its build platform and architecture.
 
 This initial module ABI executes a Y_ module in its own Y_ runtime environment. It does not yet expose Y_ variables or procedures as Y++ values; cross-language function/value exports are a later ABI layer.
 
 ## Diagnostics and warning options
 
-`gyy --check file.yc` parses source without executing it or invoking Clang. When it encounters independent syntax errors, it attempts to recover at the next Y_ statement and reports multiple diagnostics, such as `source.yc:12:1: error: ...`. The compiler also performs a static name-analysis pass before invoking Clang: references to undefined variables and calls to undefined functions are rejected at compile time, including references inside procedure bodies. This pass does not execute the source program. The check mode accepts linked `.yc`, `.hly`, and `.yaq` files and requires at least one `.yc` entry file, although `gyy` automatically checks the files when compiling without `--check`.
+`gyy --check file.ysrc` parses source without executing it or invoking Clang. When it encounters independent syntax errors, it attempts to recover at the next Y_ statement and reports multiple diagnostics, such as `source.ysrc:12:1: error: ...`. The compiler also performs a static name-analysis pass before invoking Clang: references to undefined variables and calls to undefined functions are rejected at compile time, including references inside procedure bodies. This pass does not execute the source program. The check mode accepts linked `.ysrc`, `.hly`, and `.yaq` files and requires at least one `.ysrc` entry file, although `gyy` automatically checks the files when compiling without `--check`.
 
 Clang's native warnings are shown with source locations and warning option names. Supported Clang options include `-Wall`, `-Wextra`, `-Wpedantic`, `-Werror`, `-Wno-WARNING`, and `-Werror=WARNING`, plus `-g` and `-O0` through `-O3`. `--clang PATH` or the `LLVM_CLANG` environment variable selects Clang. Y_ also provides compiler-native aliases: `--warn-all` enables `-Wall`, `--warn-extra` enables `-Wextra`, `--optimize=0` through `--optimize=3` select optimization levels, and `--debug-info` includes debug symbols. These are `gyy` options, separate from `gy++`'s `--xx-*` options.
 

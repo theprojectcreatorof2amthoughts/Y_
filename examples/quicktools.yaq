@@ -1,4 +1,4 @@
-## An Adequit packages reusable calculations for a short .yc program.
+## An Adequit packages reusable calculations for a short .ysrc program.
 ## It imports a Header Library Y module and exposes one focused procedure.
 
 !#inclib %stdlib/math.hly%
