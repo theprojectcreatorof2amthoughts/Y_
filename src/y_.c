@@ -1395,6 +1395,8 @@ static Value interpolate_string(const char *source, Env *env, int line) {
                     case V_NIL: insert = "void"; break;
                     case V_FUNCTION: insert = "<function>"; break;
                     case V_MEMORY: snprintf(number, sizeof(number), "<memory:%zu>", value->as.memory->size); break;
+                    case V_LIST: snprintf(number, sizeof(number), "<list:%zu>", value->as.collection->count); break;
+                    case V_TABLE: snprintf(number, sizeof(number), "<table:%zu>", value->as.collection->count); break;
                 }
                 size_t part = strlen(insert);
                 while (length + part + 1 > capacity) {
