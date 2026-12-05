@@ -71,6 +71,7 @@ Additional operators:
 - Numeric checks: `isfinite(value)` and `isnan(value)` inspect numeric values.
 - Geometry and angles: `hypot(x, y)`, `atan2(y, x)` (radians), `radians(degrees)`, and `degrees(radians)`.
 - Numeric helpers: `sign`, `clamp(value, low, high)`, and `lerp(from, to, amount)` (unclamped interpolation).
+- `readfile(path)` reads a text file and returns its contents (maximum 16 MiB). `writefile(path, text)` replaces a file; `appendfile(path, text)` appends to it; `fileexists(path)` returns `yes` or `no`. Paths are interpreted relative to the process working directory. These built-ins accept string arguments and report open/read/write failures.
 - `timeo(seconds)` pauses execution for the requested duration in seconds. It accepts decimal values and variables, and rejects negative, non-finite, non-numeric, or excessively large durations. It is skipped by `gyy --check` because check mode never executes code.
 
 `name define = yes` checks whether a variable has been defined, even if its value is `void`; use `no` to check that it has not been defined. This operator does not evaluate the variable's value.
@@ -109,4 +110,4 @@ The prompt must be a quoted string. End-of-file before any characters are read r
 
 Run `./ylang` with no arguments to evaluate one-line snippets in a persistent environment. Run `./ylang path/to/script.ysrc` to execute a source file.
 
-Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Tables, coroutines, and bytecode compilation are not currently supported.
+Y_ keeps its own vocabulary. It does not use conventional `print`, `let`, `if`, `while`, or `return` keywords. Tables, arrays/lists, coroutines, bytecode compilation, structured exceptions, and explicit module exports/imports remain planned features and are not yet supported.
