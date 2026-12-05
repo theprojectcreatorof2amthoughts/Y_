@@ -1,0 +1,3 @@
+stash delay = 0.025
+timeo(delay)
+writescrn >^ "timeo-ok"
