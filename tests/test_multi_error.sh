@@ -27,6 +27,14 @@ check_errors() {
     fi
 
     count="$(grep -c ': error:' "$output" || true)"
+    if ! grep -Eq 'multiple_errors.ysrc:[0-9]+:[0-9]+: error:' "$output" ||
+       ! grep -q ' | ' "$output" ||
+       ! grep -Fq '^' "$output"; then
+        cat "$output"
+        echo "FAIL: $mode did not show a located source snippet and caret"
+        rm -f "$output" "$binary"
+        exit 1
+    fi
     cat "$output"
     rm -f "$output" "$binary"
 
