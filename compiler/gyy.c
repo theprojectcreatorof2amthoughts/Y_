@@ -176,7 +176,9 @@ static int compile(const char*clang,const char*out,const char*opt,char **inputs,
     char *args[256];size_t a=0;
     args[a++]=(char*)clang;args[a++]="-fdiagnostics-show-option";
     args[a++]="-std=c11";args[a++]="-Wall";args[a++]="-Wextra";args[a++]="-Wpedantic";
-    args[a++]=(char*)opt;if(debug)args[a++]="-g";\n    if (is_module) { args[a++]="-shared";\n#ifndef _WIN32\n        args[a++]="-fPIC";\n#endif\n    }
+    args[a++]=(char*)opt;if(debug)args[a++]="-g";
+    if (is_module) { args[a++]="-shared";
+#ifndef _WIN32\n        args[a++]="-fPIC";\n#endif\n    }
     for(size_t i=0;i<warning_count;++i)args[a++]=(char*)warnings[i];
     if(!is_ir) {
         args[a++]="-I";args[a++]=inc;
@@ -228,7 +230,9 @@ int main(int argc,char**argv) {
         }
     }
     if(count==0){usage(stderr);return 2;}
+    if (is_module && (check_only || compile_only)) { fputs("gyy: error: --module cannot be combined with --check or -c\n", stderr); return 2; }
     int is_ir=has_extension(inputs[0],".ll");
+    if (is_module && is_ir) { fputs("gyy: error: --module requires Y_ source files, not LLVM IR\n", stderr); return 2; }
     if(has_extension(inputs[0],".o")){if(is_module||count!=1||check_only||compile_only){fputs("gyy: error: object input must be linked alone without -c or --check\n",stderr);return 2;}char *inc=join(GY_Y_PROJECT_ROOT,"src"),*rt=join(GY_Y_PROJECT_ROOT,"src/y_.c"),*mem=join(GY_Y_PROJECT_ROOT,"src/memory.c"),*io=join(GY_Y_PROJECT_ROOT,"src/file_io.c");char *args[32];size_t a=0;args[a++]=(char*)clang;args[a++]="-I";args[a++]=inc;args[a++]=inputs[0];args[a++]=rt;args[a++]=mem;args[a++]=io;args[a++]=(char*)GY_Y_EMBEDDED_SOURCE;args[a++]="-lm";args[a++]="-o";char *owned_obj=NULL;if(!outarg){owned_obj=default_output(inputs[0]);outarg=owned_obj;}args[a++]=(char*)outarg;args[a]=NULL;int rc=run(args);free(inc);free(rt);free(mem);free(io);free(owned_obj);return rc;}
     if(is_ir&&count!=1){fputs("gyy: error: LLVM IR input cannot be mixed with Y_ source modules\n",stderr);return 2;}
     if(!is_ir) for(size_t i=0;i<count;++i) if(has_extension(inputs[i],".ll")) {
