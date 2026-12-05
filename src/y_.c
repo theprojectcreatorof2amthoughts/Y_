@@ -2057,6 +2057,129 @@ static Result execute_list(Stmt *stmt, Env *env) {
     return (Result){0};
 }
 
+static void coroutine_push_frame(Coroutine *coroutine, CoroutineFrame frame) {
+    if (coroutine->frame_count == coroutine->frame_capacity) {
+        size_t capacity = coroutine->frame_capacity ? coroutine->frame_capacity * 2 : 8;
+        CoroutineFrame *grown = realloc(coroutine->frames, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        coroutine->frames = grown;
+        coroutine->frame_capacity = capacity;
+    }
+    coroutine->frames[coroutine->frame_count++] = frame;
+}
+
+static void coroutine_break(Coroutine *coroutine, int line) {
+    size_t i = coroutine->frame_count;
+    while (i > 0) {
+        --i;
+        if (coroutine->frames[i].kind == CF_WHILE || coroutine->frames[i].kind == CF_LPDO) {
+            coroutine->frame_count = i;
+            return;
+        }
+    }
+    report_error(line, "escape used outside a coroutine loop");
+    coroutine->done = true;
+    coroutine->frame_count = 0;
+}
+
+static Value resume_coroutine(Coroutine *coroutine, int line) {
+    if (!coroutine || coroutine->done) return nil_value();
+    while (coroutine->frame_count && !failed && !exception_pending) {
+        CoroutineFrame *frame = &coroutine->frames[coroutine->frame_count - 1];
+        if (frame->kind == CF_BLOCK) {
+            if (!frame->next) {
+                --coroutine->frame_count;
+                continue;
+            }
+            Stmt *stmt = frame->next;
+            Env *env = frame->env;
+            frame->next = stmt->next;
+            switch (stmt->kind) {
+                case S_YIELD:
+                    return stmt->as.yielded ? evaluate(stmt->as.yielded, env) : nil_value();
+                case S_RETURN: {
+                    Value result = stmt->as.returned.value ? evaluate(stmt->as.returned.value, env) : nil_value();
+                    coroutine->done = true;
+                    coroutine->frame_count = 0;
+                    return result;
+                }
+                case S_IF:
+                    coroutine_push_frame(coroutine, (CoroutineFrame){
+                        .kind = CF_BLOCK,
+                        .next = truthy(evaluate(stmt->as.conditional.condition, env))
+                            ? stmt->as.conditional.yes : stmt->as.conditional.no,
+                        .env = env
+                    });
+                    break;
+                case S_WHILE:
+                    coroutine_push_frame(coroutine, (CoroutineFrame){
+                        .kind = CF_WHILE, .loop = stmt, .env = env
+                    });
+                    break;
+                case S_LPDO:
+                    if (stmt->as.for_loop.initializer)
+                        execute(stmt->as.for_loop.initializer, env);
+                    if (!failed)
+                        coroutine_push_frame(coroutine, (CoroutineFrame){
+                            .kind = CF_LPDO, .loop = stmt, .env = env
+                        });
+                    break;
+                case S_BREAK:
+                    coroutine_break(coroutine, stmt->line);
+                    break;
+                default: {
+                    Result result = execute(stmt, env);
+                    if (result.returned) {
+                        coroutine->done = true;
+                        coroutine->frame_count = 0;
+                        return result.value;
+                    }
+                    if (result.broke) coroutine_break(coroutine, stmt->line);
+                    break;
+                }
+            }
+        } else if (frame->kind == CF_WHILE) {
+            Stmt *loop = frame->loop;
+            if (!truthy(evaluate(loop->as.loop.condition, frame->env))) {
+                --coroutine->frame_count;
+                continue;
+            }
+            if (++frame->iterations > 1000000) {
+                report_error_at(loop->line, loop->column, "coroutine loop iteration limit exceeded");
+                break;
+            }
+            coroutine_push_frame(coroutine, (CoroutineFrame){
+                .kind = CF_BLOCK, .next = loop->as.loop.body, .env = frame->env
+            });
+        } else {
+            Stmt *loop = frame->loop;
+            if (frame->waiting_body) {
+                execute(loop->as.for_loop.update, frame->env);
+                frame->waiting_body = false;
+            }
+            if (failed || exception_pending) break;
+            if (!truthy(evaluate(loop->as.for_loop.condition, frame->env))) {
+                --coroutine->frame_count;
+                continue;
+            }
+            if (++frame->iterations > 1000000) {
+                report_error_at(loop->line, loop->column, "coroutine lpdo iteration limit exceeded");
+                break;
+            }
+            frame->waiting_body = true;
+            coroutine_push_frame(coroutine, (CoroutineFrame){
+                .kind = CF_BLOCK, .next = loop->as.for_loop.body, .env = frame->env
+            });
+        }
+    }
+    if (failed || exception_pending || coroutine->frame_count == 0) {
+        coroutine->done = true;
+        coroutine->frame_count = 0;
+    }
+    (void)line;
+    return nil_value();
+}
+
 static unsigned source_depth;
 static bool run_source(const char *source, const char *path, Env *env) {
     if (source_depth >= 64) {
