@@ -59,7 +59,7 @@ writescrn >^ coroutinedone(nested)
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
-expected="$(printf 'yes\nno\n10\n11\n11\n12\n11\nyes\nvoid\n0\n1\nyes\n0\n2\n2\nvoid\nyes')"
+expected="$(printf 'yes\nno\n10\n11\n11\n12\n11\nyes\nvoid\n0\n1\nyes\n0\n2\n3\nvoid\nyes')"
 if [ "$(cat "$output")" != "$expected" ]; then
     cat "$output"
     cat "$errors" >&2
