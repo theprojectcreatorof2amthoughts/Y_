@@ -29,3 +29,5 @@ jobs:
           test -f build/modern-module.o
           ./gyy build/modern-module.o -o build/modern-object-linked
           ./build/modern-object-linked
+          ./gyy --module examples/interop_module.ysrc -o build/interop_module.ysrm
+          test -f build/interop_module.ysrm
