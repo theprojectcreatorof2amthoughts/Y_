@@ -1419,7 +1419,7 @@ static Value call_function(Expr *expr, Env *env) {
                         fclose(file);
                         if (!ok) { free(contents); report_error_at(expr->line, expr->column, "failed while reading file"); }
                         else {
-                            contents[size] = '\\0';
+                            contents[size] = '\0';
                             Value result = { .kind = V_STRING, .as.string = contents };
                             free(args); return result;
                         }
