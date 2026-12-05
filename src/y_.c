@@ -1726,7 +1726,7 @@ static void emit_bytecode(Expr *program, Expr *node, BytecodeOpcode opcode, size
         program->bytecode = grown;
         program->bytecode_capacity = capacity;
     }
-    program->bytecode[program->bytecode_count++] = (BytecodeInstruction){ opcode, node, target };
+    program->bytecode[program->bytecode_count++] = (BytecodeInstruction){ opcode, node, NULL, target };
 }
 
 static void compile_expression_into(Expr *program, Expr *node) {
