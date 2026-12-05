@@ -60,15 +60,15 @@ done
 EOF
 
 ./gyy --check "$source_file"
-printf '6\\n' | ./ylang "$source_file" >"$output"
-expected=$(printf 'Enter any Number:6\\n5')
+printf '6\n' | ./ylang "$source_file" >"$output"
+expected=$(printf 'Enter any Number:6\n5')
 if [ "$(cat "$output")" != "$expected" ]; then
     cat "$output"
     echo "FAIL: lpdo did not iterate an existing numeric-input variable" >&2
     exit 1
 fi
 
-printf '3\\n' | ./ylang "$source_file" >"$output" 2>"$errors"
+printf '3\n' | ./ylang "$source_file" >"$output" 2>"$errors"
 grep -q 'Error: 3 is not bigger than 4!' "$errors"
 if [ "$(cat "$output")" != 'Enter any Number:' ]; then
     cat "$output"
