@@ -827,7 +827,7 @@ static bool numeric_operand(Value value, double *out, int line) {
         char *end = NULL;
         double number = strtod(value.as.string, &end);
         while (end && isspace((unsigned char)*end)) ++end;
-        if (end != value.as.string && end && *end == '\\0' && errno != ERANGE && isfinite(number)) {
+        if (end != value.as.string && end && *end == '\0' && errno != ERANGE && isfinite(number)) {
             *out = number;
             return true;
         }
@@ -1192,7 +1192,7 @@ static Value interpolate_string(const char *source, Env *env, int line) {
     size_t capacity = strlen(source) + 32;
     size_t length = 0;
     char *result = malloc(capacity);
-    if (!result) { fputs("out of memory\\n", stderr); exit(2); }
+    if (!result) { fputs("out of memory\n", stderr); exit(2); }
 
     while (*scan) {
         if (scan[0] == '/' && scan[1] == ':') {
@@ -1227,7 +1227,7 @@ static Value interpolate_string(const char *source, Env *env, int line) {
                 while (length + part + 1 > capacity) {
                     capacity *= 2;
                     char *grown = realloc(result, capacity);
-                    if (!grown) { free(name); free(result); fputs("out of memory\\n", stderr); exit(2); }
+                    if (!grown) { free(name); free(result); fputs("out of memory\n", stderr); exit(2); }
                     result = grown;
                 }
                 memcpy(result + length, insert, part);
@@ -1240,12 +1240,12 @@ static Value interpolate_string(const char *source, Env *env, int line) {
         if (length + 2 > capacity) {
             capacity *= 2;
             char *grown = realloc(result, capacity);
-            if (!grown) { free(result); fputs("out of memory\\n", stderr); exit(2); }
+            if (!grown) { free(result); fputs("out of memory\n", stderr); exit(2); }
             result = grown;
         }
         result[length++] = *scan++;
     }
-    result[length] = '\\0';
+    result[length] = '\0';
     return (Value){ .kind = V_STRING, .as.string = result };
 }
 
@@ -1297,7 +1297,7 @@ static Value evaluate(Expr *expr, Env *env) {
     if (strcmp(op, "..") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
         size_t a_len = strlen(left.as.string), b_len = strlen(right.as.string);
         char *joined = malloc(a_len + b_len + 1);
-        if (!joined) { fputs("out of memory\\n", stderr); exit(2); }
+        if (!joined) { fputs("out of memory\n", stderr); exit(2); }
         memcpy(joined, left.as.string, a_len);
         memcpy(joined + a_len, right.as.string, b_len + 1);
         return (Value){ .kind = V_STRING, .as.string = joined };
