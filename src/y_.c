@@ -1184,9 +1184,78 @@ static Value call_function(Expr *expr, Env *env) {
     free(args); return nil_value();
 }
 
+static Value interpolate_string(const char *source, Env *env, int line) {
+    const char *scan = source;
+    const char *marker = strstr(scan, "/:");
+    if (!marker) return (Value){ .kind = V_STRING, .as.string = (char *)source };
+
+    size_t capacity = strlen(source) + 32;
+    size_t length = 0;
+    char *result = malloc(capacity);
+    if (!result) { fputs("out of memory\\n", stderr); exit(2); }
+
+    while (*scan) {
+        if (scan[0] == '/' && scan[1] == ':') {
+            const char *name_start = scan + 2;
+            const char *end = strstr(name_start, ":/");
+            if (end) {
+                char *name = copy_range(name_start, (size_t)(end - name_start));
+                Value *value = find_value(env, name);
+                if (!value) {
+                    char message[256];
+                    snprintf(message, sizeof(message), "cannot interpolate undefined variable '%s'", name);
+                    report_error_at(line, 1, message);
+                    free(name);
+                    free(result);
+                    return nil_value();
+                }
+                char number[128];
+                const char *insert = number;
+                switch (value->kind) {
+                    case V_STRING: insert = value->as.string; break;
+                    case V_NUMBER:
+                        if (value->as.number == floor(value->as.number))
+                            snprintf(number, sizeof(number), "%.0f", value->as.number);
+                        else snprintf(number, sizeof(number), "%.15g", value->as.number);
+                        break;
+                    case V_BOOL: insert = value->as.boolean ? "yes" : "no"; break;
+                    case V_NIL: insert = "void"; break;
+                    case V_FUNCTION: insert = "<function>"; break;
+                    case V_MEMORY: snprintf(number, sizeof(number), "<memory:%zu>", value->as.memory->size); break;
+                }
+                size_t part = strlen(insert);
+                while (length + part + 1 > capacity) {
+                    capacity *= 2;
+                    char *grown = realloc(result, capacity);
+                    if (!grown) { free(name); free(result); fputs("out of memory\\n", stderr); exit(2); }
+                    result = grown;
+                }
+                memcpy(result + length, insert, part);
+                length += part;
+                scan = end + 2;
+                free(name);
+                continue;
+            }
+        }
+        if (length + 2 > capacity) {
+            capacity *= 2;
+            char *grown = realloc(result, capacity);
+            if (!grown) { free(result); fputs("out of memory\\n", stderr); exit(2); }
+            result = grown;
+        }
+        result[length++] = *scan++;
+    }
+    result[length] = '\\0';
+    return (Value){ .kind = V_STRING, .as.string = result };
+}
+
 static Value evaluate(Expr *expr, Env *env) {
     if (!expr || failed) return nil_value();
-    if (expr->kind == E_VALUE) return expr->as.value;
+    if (expr->kind == E_VALUE) {
+        if (expr->as.value.kind == V_STRING)
+            return interpolate_string(expr->as.value.as.string, env, expr->line);
+        return expr->as.value;
+    }
     if (expr->kind == E_VARIABLE) {
         Value *value = find_value(env, expr->as.name);
         if (!value) { report_error_at(expr->line, expr->column, "use of an undefined variable"); return nil_value(); }
