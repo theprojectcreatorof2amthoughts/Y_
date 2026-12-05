@@ -24,6 +24,8 @@ jobs:
         run: make test-timeo
       - name: Test lpdo typed loops
         run: make test-lpdo
+      - name: Test text file I/O
+        run: make test-file-io
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
