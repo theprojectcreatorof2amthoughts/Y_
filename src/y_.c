@@ -538,8 +538,10 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
         } else if (match_keyword(p, "lpdo")) {
             stmt = new_stmt(S_LPDO, start.line, start.column);
             expect(p, T_LPAREN, "expected '(' after lpdo");
-            stmt->as.for_loop.initializer = parse_typed_declaration(p);
-            expect(p, T_SEMI, "expected ';' after lpdo initializer");
+            if (peek(p)->kind == T_INTEG || peek(p)->kind == T_DECIM) {
+                stmt->as.for_loop.initializer = parse_typed_declaration(p);
+                expect(p, T_SEMI, "expected ';' after lpdo initializer");
+            }
             stmt->as.for_loop.condition = parse_expression(p, 1);
             expect(p, T_SEMI, "expected ';' after lpdo condition");
             Token update_name = *peek(p);
@@ -740,7 +742,8 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 analyze_statements(s->as.loop.body, scope);
                 break;
             case S_LPDO:
-                analyze_statements(s->as.for_loop.initializer, scope);
+                if (s->as.for_loop.initializer)
+                    analyze_statements(s->as.for_loop.initializer, scope);
                 analyze_expression(s->as.for_loop.condition, scope);
                 analyze_statements(s->as.for_loop.body, scope);
                 analyze_statements(s->as.for_loop.update, scope);
@@ -814,6 +817,23 @@ static bool run_source(const char *source, const char *path, Env *env);
 static bool number_value(Value value, double *out, int line) {
     if (value.kind != V_NUMBER) { report_error(line, "expected a number"); return false; }
     *out = value.as.number; return true;
+}
+
+/* Numeric input remains a string, but numeric operators may consume it naturally. */
+static bool numeric_operand(Value value, double *out, int line) {
+    if (value.kind == V_NUMBER) { *out = value.as.number; return true; }
+    if (value.kind == V_STRING) {
+        errno = 0;
+        char *end = NULL;
+        double number = strtod(value.as.string, &end);
+        while (end && isspace((unsigned char)*end)) ++end;
+        if (end != value.as.string && end && *end == '\\0' && errno != ERANGE && isfinite(number)) {
+            *out = number;
+            return true;
+        }
+    }
+    report_error(line, "expected a number or a numeric string");
+    return false;
 }
 
 static Value read_input_line(int line) {
@@ -1219,7 +1239,7 @@ static Value evaluate(Expr *expr, Env *env) {
         return (Value){ .kind = V_STRING, .as.string = joined };
     }
     double a, b;
-    if (!number_value(left, &a, expr->line) || !number_value(right, &b, expr->line)) return nil_value();
+    if (!numeric_operand(left, &a, expr->line) || !numeric_operand(right, &b, expr->line)) return nil_value();
     if (strcmp(op, "<") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a < b };
     if (strcmp(op, "<=") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a <= b };
     if (strcmp(op, ">") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a > b };
@@ -1356,8 +1376,10 @@ static Result execute(Stmt *stmt, Env *env) {
             break;
         }
         case S_LPDO: {
-            Result initialized = execute(stmt->as.for_loop.initializer, env);
-            if (initialized.returned) return initialized;
+            if (stmt->as.for_loop.initializer) {
+                Result initialized = execute(stmt->as.for_loop.initializer, env);
+                if (initialized.returned) return initialized;
+            }
             size_t iterations = 0;
             while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed) {
                 if (++iterations > 1000000) {
