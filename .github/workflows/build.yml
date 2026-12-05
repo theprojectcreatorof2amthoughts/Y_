@@ -34,6 +34,8 @@ jobs:
         run: make test-modules
       - name: Test bytecode VM
         run: make test-bytecode
+      - name: Test coroutines
+        run: make test-coroutines
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
