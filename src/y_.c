@@ -48,6 +48,7 @@ typedef enum { E_VALUE, E_VARIABLE, E_UNARY, E_BINARY, E_CALL } ExprKind;
 struct Expr {
     ExprKind kind;
     int line;
+    int column;
     union {
         Value value;
         char *name;
@@ -63,6 +64,7 @@ typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_
 struct Stmt {
     StmtKind kind;
     int line;
+    int column;
     Stmt *next;
     union {
         struct { char *name; Expr *value; } variable;
@@ -332,31 +334,31 @@ static bool expect_keyword(Parser *p, const char *name) {
     report_error_at(peek(p)->line, peek(p)->column, "unexpected keyword or missing block delimiter"); return false;
 }
 
-static Expr *new_expr(ExprKind kind, int line) {
+static Expr *new_expr(ExprKind kind, int line, int column) {
     Expr *expr = calloc(1, sizeof(*expr));
     if (!expr) { fputs("out of memory\n", stderr); exit(2); }
-    expr->kind = kind; expr->line = line; return expr;
+    expr->kind = kind; expr->line = line; expr->column = column; return expr;
 }
 
-static Stmt *new_stmt(StmtKind kind, int line) {
+static Stmt *new_stmt(StmtKind kind, int line, int column) {
     Stmt *stmt = calloc(1, sizeof(*stmt));
     if (!stmt) { fputs("out of memory\n", stderr); exit(2); }
-    stmt->kind = kind; stmt->line = line; return stmt;
+    stmt->kind = kind; stmt->line = line; stmt->column = column; return stmt;
 }
 
 static Expr *parse_expression(Parser *p, int minimum);
 
 static Expr *parse_primary(Parser *p) {
     Token token = *peek(p);
-    if (match(p, T_NUMBER)) { Expr *e = new_expr(E_VALUE, token.line); e->as.value.kind = V_NUMBER; e->as.value.as.number = token.number; return e; }
-    if (match(p, T_STRING)) { Expr *e = new_expr(E_VALUE, token.line); e->as.value.kind = V_STRING; e->as.value.as.string = token.text; return e; }
+    if (match(p, T_NUMBER)) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_NUMBER; e->as.value.as.number = token.number; return e; }
+    if (match(p, T_STRING)) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_STRING; e->as.value.as.string = token.text; return e; }
     if (match(p, T_CUSTOM) || match(p, T_NAME)) {
         bool custom = previous(p)->kind == T_CUSTOM;
         char *name = previous(p)->text;
-        if (!custom && strcmp(name, "yes") == 0) { Expr *e = new_expr(E_VALUE, token.line); e->as.value.kind = V_BOOL; e->as.value.as.boolean = true; return e; }
-        if (!custom && strcmp(name, "no") == 0) { Expr *e = new_expr(E_VALUE, token.line); e->as.value.kind = V_BOOL; e->as.value.as.boolean = false; return e; }
-        if (!custom && strcmp(name, "void") == 0) { Expr *e = new_expr(E_VALUE, token.line); e->as.value.kind = V_NIL; return e; }
-        Expr *e = new_expr(E_VARIABLE, token.line); e->as.name = name; return e;
+        if (!custom && strcmp(name, "yes") == 0) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_BOOL; e->as.value.as.boolean = true; return e; }
+        if (!custom && strcmp(name, "no") == 0) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_BOOL; e->as.value.as.boolean = false; return e; }
+        if (!custom && strcmp(name, "void") == 0) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_NIL; return e; }
+        Expr *e = new_expr(E_VARIABLE, token.line, token.column); e->as.name = name; return e;
     }
     if (match(p, T_LPAREN)) {
         Expr *e = parse_expression(p, 1);
@@ -364,20 +366,20 @@ static Expr *parse_primary(Parser *p) {
         return e;
     }
     report_error_at(token.line, token.column, "expected an expression");
-    return new_expr(E_VALUE, token.line);
+    return new_expr(E_VALUE, token.line, token.column);
 }
 
 static Expr *parse_prefix(Parser *p) {
     if (match(p, T_MINUS) || match_keyword(p, "invert")) {
         Token *op = previous(p);
-        Expr *e = new_expr(E_UNARY, op->line);
+        Expr *e = new_expr(E_UNARY, op->line, op->column);
         e->as.unary.op = op->kind == T_MINUS ? "-" : "invert";
         e->as.unary.right = parse_expression(p, 7);
         return e;
     }
     Expr *expr = parse_primary(p);
     while (match(p, T_LPAREN)) {
-        Expr *call = new_expr(E_CALL, expr->line);
+        Expr *call = new_expr(E_CALL, expr->line, expr->column);
         call->as.call.callee = expr;
         if (!match(p, T_RPAREN)) {
             do {
@@ -423,7 +425,7 @@ static Expr *parse_expression(Parser *p, int minimum) {
         if (strcmp(op, "define=") == 0) p->at += 2;
         else ++p->at;
         Expr *right = parse_expression(p, strcmp(op, "**") == 0 ? level : level + 1);
-        Expr *binary = new_expr(E_BINARY, left->line);
+        Expr *binary = new_expr(E_BINARY, left->line, left->column);
         binary->as.binary.op = (char *)op;
         binary->as.binary.left = left;
         binary->as.binary.right = right;
@@ -458,7 +460,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
                 break;
             }
             Token name = *previous(p);
-            stmt = new_stmt(S_LOCAL, start.line); stmt->as.variable.name = name.text;
+            stmt = new_stmt(S_LOCAL, start.line, start.column); stmt->as.variable.name = name.text;
             if (match(p, T_ASSIGN)) stmt->as.variable.value = parse_expression(p, 1);
         } else if (match_keyword(p, "define")) {
             Token name = *peek(p);
@@ -466,7 +468,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
                 if (check_only) { synchronize_parser(p); continue; }
                 break;
             }
-            stmt = new_stmt(S_FUNCTION, start.line); stmt->as.function.name = name.text;
+            stmt = new_stmt(S_FUNCTION, start.line, start.column); stmt->as.function.name = name.text;
             expect(p, T_LPAREN, "expected '(' after procedure name");
             if (!match(p, T_RPAREN)) {
                 do {
@@ -480,58 +482,58 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
             stmt->as.function.body = parse_block(p, false);
             expect_keyword(p, "done");
         } else if (match_keyword(p, "when")) {
-            stmt = new_stmt(S_IF, start.line);
+            stmt = new_stmt(S_IF, start.line, start.column);
             stmt->as.conditional.condition = parse_expression(p, 1);
             expect_keyword(p, "doit");
             stmt->as.conditional.yes = parse_block(p, true);
             if (match_keyword(p, "else")) stmt->as.conditional.no = parse_block(p, false);
             expect_keyword(p, "done");
         } else if (match_keyword(p, "repeatwhile")) {
-            stmt = new_stmt(S_WHILE, start.line);
+            stmt = new_stmt(S_WHILE, start.line, start.column);
             stmt->as.loop.condition = parse_expression(p, 1);
             expect_keyword(p, "execute");
             stmt->as.loop.body = parse_block(p, false);
             expect_keyword(p, "done");
         } else if (match_keyword(p, "give")) {
-            stmt = new_stmt(S_RETURN, start.line);
+            stmt = new_stmt(S_RETURN, start.line, start.column);
             if (peek(p)->kind != T_SEMI && !keyword(p, "done") && peek(p)->kind != T_EOF)
                 stmt->as.returned.value = parse_expression(p, 1);
         } else if (match_keyword(p, "escape")) {
-            stmt = new_stmt(S_BREAK, start.line);
+            stmt = new_stmt(S_BREAK, start.line, start.column);
         } else if (match_keyword(p, "writescrn")) {
-            stmt = new_stmt(S_OUTPUT, start.line);
+            stmt = new_stmt(S_OUTPUT, start.line, start.column);
             expect(p, T_OUTPUT, "expected >^ after writescrn");
             stmt->as.expression = parse_expression(p, 1);
         } else if (match_keyword(p, "errstate")) {
-            stmt = new_stmt(S_ERROR_OUTPUT, start.line);
+            stmt = new_stmt(S_ERROR_OUTPUT, start.line, start.column);
             expect(p, T_ERROR_OUTPUT, "expected <^ after errstate");
             stmt->as.expression = parse_expression(p, 1);
         } else if (match_keyword(p, "memdesig")) {
             Token name = *peek(p);
             if (!match(p, T_CUSTOM) && !match(p, T_NAME)) report_error(peek(p)->line, "expected a variable name after memdesig");
             else name = *previous(p);
-            stmt = new_stmt(S_MEMORY, start.line); stmt->as.memory.name = name.text;
+            stmt = new_stmt(S_MEMORY, start.line, start.column); stmt->as.memory.name = name.text;
             if (!match(p, T_COMMA) && !match(p, T_ASSIGN)) report_error(peek(p)->line, "expected ',' before memory size");
             stmt->as.memory.size = parse_expression(p, 1);
         } else if (match(p, T_LIBINC)) {
-            stmt = new_stmt(S_INCLUDE, start.line);
+            stmt = new_stmt(S_INCLUDE, start.line, start.column);
             stmt->as.expression = parse_expression(p, 1);
         } else if (match(p, T_EMBEDDED_LIBRARY)) {
-            stmt = new_stmt(S_EMBEDDED_INCLUDE, start.line);
+            stmt = new_stmt(S_EMBEDDED_INCLUDE, start.line, start.column);
             stmt->as.embedded_library = previous(p)->text;
         } else if (match(p, T_ADEQUIT)) {
-            stmt = new_stmt(S_ADEQUIT, start.line);
-            stmt->as.expression = new_expr(E_VALUE, start.line);
+            stmt = new_stmt(S_ADEQUIT, start.line, start.column);
+            stmt->as.expression = new_expr(E_VALUE, start.line, start.column);
             stmt->as.expression->as.value.kind = V_STRING;
             stmt->as.expression->as.value.as.string = previous(p)->text;
         } else if (peek(p)->kind == T_CUSTOM || peek(p)->kind == T_NAME) {
             Token name = *peek(p); ++p->at;
             if (match(p, T_ASSIGN)) {
-                stmt = new_stmt(S_ASSIGN, start.line); stmt->as.variable.name = name.text;
+                stmt = new_stmt(S_ASSIGN, start.line, start.column); stmt->as.variable.name = name.text;
                 stmt->as.variable.value = parse_expression(p, 1);
             } else {
                 --p->at;
-                stmt = new_stmt(S_EXPR, start.line); stmt->as.expression = parse_expression(p, 1);
+                stmt = new_stmt(S_EXPR, start.line, start.column); stmt->as.expression = parse_expression(p, 1);
             }
         } else {
             report_error(peek(p)->line, "unexpected token at start of statement");
@@ -659,7 +661,7 @@ static void analyze_expression(Expr *expr, Env *scope) {
             if (!find_value(scope, expr->as.name)) {
                 char message[256];
                 snprintf(message, sizeof(message), "use of undefined name '%s'", expr->as.name);
-                report_error(expr->line, message);
+                report_error_at(expr->line, expr->column, message);
             }
             break;
         case E_UNARY:
@@ -676,7 +678,7 @@ static void analyze_expression(Expr *expr, Env *scope) {
                 if (!is_builtin_name(name) && !find_value(scope, name)) {
                     char message[256];
                     snprintf(message, sizeof(message), "call to undefined function '%s'", name);
-                    report_error(expr->line, message);
+                    report_error_at(expr->line, expr->column, message);
                 }
             } else {
                 analyze_expression(expr->as.call.callee, scope);
@@ -759,10 +761,10 @@ static Value call_function(Expr *expr, Env *env) {
         if (strcmp(name, "timeo") == 0) {
             double seconds = 0.0;
             if (expr->as.call.count != 1) {
-                report_error(expr->line, "timeo expects exactly one duration in seconds");
+                report_error_at(expr->line, expr->column, "timeo expects exactly one duration in seconds");
             } else if (number_value(args[0], &seconds, expr->line)) {
                 if (!isfinite(seconds) || seconds < 0.0) {
-                    report_error(expr->line, "timeo duration must be a finite, non-negative number");
+                    report_error_at(expr->line, expr->column, "timeo duration must be a finite, non-negative number");
                 } else {
 #ifdef _WIN32
                     double remaining_ms = ceil(seconds * 1000.0);
@@ -778,7 +780,7 @@ static Value call_function(Expr *expr, Env *env) {
                     request.tv_nsec = (long)((seconds - whole) * 1000000000.0);
                     while (nanosleep(&request, &request) == -1) {
                         if (errno != EINTR) {
-                            report_error(expr->line, "timeo could not complete the requested pause");
+                            report_error_at(expr->line, expr->column, "timeo could not complete the requested pause");
                             break;
                         }
                     }
@@ -787,8 +789,8 @@ static Value call_function(Expr *expr, Env *env) {
                 }
             }
         } else if (strcmp(name, "input") == 0) {
-            if (expr->as.call.count > 1) report_error(expr->line, "input expects zero arguments or one prompt string");
-            else if (expr->as.call.count == 1 && args[0].kind != V_STRING) report_error(expr->line, "input prompt must be a string");
+            if (expr->as.call.count > 1) report_error_at(expr->line, expr->column, "input expects zero arguments or one prompt string");
+            else if (expr->as.call.count == 1 && args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "input prompt must be a string");
             else {
                 if (expr->as.call.count == 1) {
                     fputs(args[0].as.string, stdout);
@@ -806,7 +808,7 @@ static Value call_function(Expr *expr, Env *env) {
             Value result = { .kind = V_BOOL, .as.boolean = matches };
             free(args); return result;
         } else if ((strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0) && expr->as.call.count == 1) {
-            if (args[0].kind != V_STRING) report_error(expr->line, "upper/lower expects a string");
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "upper/lower expects a string");
             else {
                 size_t n = strlen(args[0].as.string);
                 char *converted = copy_range(args[0].as.string, n);
@@ -817,7 +819,7 @@ static Value call_function(Expr *expr, Env *env) {
                 free(args); return result;
             }
         } else if ((strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0) && expr->as.call.count == 2) {
-            if (args[0].kind != V_STRING || args[1].kind != V_STRING) report_error(expr->line, "string predicates expect two strings");
+            if (args[0].kind != V_STRING || args[1].kind != V_STRING) report_error_at(expr->line, expr->column, "string predicates expect two strings");
             else {
                 const char *source = args[0].as.string, *part = args[1].as.string;
                 size_t source_length = strlen(source), part_length = strlen(part);
@@ -831,12 +833,12 @@ static Value call_function(Expr *expr, Env *env) {
             double start_number, count_number = -1;
             if (args[0].kind != V_STRING || !number_value(args[1], &start_number, expr->line) ||
                 (expr->as.call.count == 3 && !number_value(args[2], &count_number, expr->line))) {
-                if (args[0].kind != V_STRING) report_error(expr->line, "substring expects a string and numeric indexes");
+                if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "substring expects a string and numeric indexes");
             } else {
                 size_t source_length = strlen(args[0].as.string);
                 if (floor(start_number) != start_number || start_number < -(double)source_length || start_number > (double)source_length ||
                     (expr->as.call.count == 3 && (floor(count_number) != count_number || count_number < 0))) {
-                    report_error(expr->line, "substring indexes must be whole numbers within the string");
+                    report_error_at(expr->line, expr->column, "substring indexes must be whole numbers within the string");
                 } else {
                     long start = (long)start_number;
                     if (start < 0) start += (long)source_length;
@@ -849,10 +851,10 @@ static Value call_function(Expr *expr, Env *env) {
         } else if (strcmp(name, "charat") == 0 && expr->as.call.count == 2) {
             double index_number;
             if (args[0].kind != V_STRING || !number_value(args[1], &index_number, expr->line)) {
-                if (args[0].kind != V_STRING) report_error(expr->line, "charat expects a string and an index");
+                if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "charat expects a string and an index");
             } else {
                 size_t source_length = strlen(args[0].as.string);
-                if (floor(index_number) != index_number || index_number < -(double)source_length || index_number >= (double)source_length) report_error(expr->line, "charat index is outside the string");
+                if (floor(index_number) != index_number || index_number < -(double)source_length || index_number >= (double)source_length) report_error_at(expr->line, expr->column, "charat index is outside the string");
                 else {
                     long index = (long)index_number;
                     if (index < 0) index += (long)source_length;
@@ -861,12 +863,12 @@ static Value call_function(Expr *expr, Env *env) {
                 }
             }
         } else if (strcmp(name, "replace") == 0 && expr->as.call.count == 3) {
-            if (args[0].kind != V_STRING || args[1].kind != V_STRING || args[2].kind != V_STRING) report_error(expr->line, "replace expects three strings");
+            if (args[0].kind != V_STRING || args[1].kind != V_STRING || args[2].kind != V_STRING) report_error_at(expr->line, expr->column, "replace expects three strings");
             else {
                 const char *source = args[0].as.string, *needle = args[1].as.string, *replacement = args[2].as.string;
                 size_t source_length = strlen(source), needle_length = strlen(needle), replacement_length = strlen(replacement), occurrences = 0;
-                if (needle_length == 0) report_error(expr->line, "replace search text cannot be empty");
-                else if (source_length > 16777216u) report_error(expr->line, "replace source exceeds 16 MiB");
+                if (needle_length == 0) report_error_at(expr->line, expr->column, "replace search text cannot be empty");
+                else if (source_length > 16777216u) report_error_at(expr->line, expr->column, "replace source exceeds 16 MiB");
                 else {
                     for (const char *scan = source; (scan = strstr(scan, needle)) != NULL; scan += needle_length) ++occurrences;
                     size_t output_length = source_length;
@@ -875,7 +877,7 @@ static Value call_function(Expr *expr, Env *env) {
                         if (growth && occurrences > (16777216u - source_length) / growth) output_length = 16777217u;
                         else output_length += occurrences * growth;
                     } else output_length -= occurrences * (needle_length - replacement_length);
-                    if (output_length > 16777216u) report_error(expr->line, "replace result exceeds 16 MiB");
+                    if (output_length > 16777216u) report_error_at(expr->line, expr->column, "replace result exceeds 16 MiB");
                     else {
                         char *output = malloc(output_length + 1);
                         if (!output) { fputs("out of memory\n", stderr); exit(2); }
@@ -897,11 +899,11 @@ static Value call_function(Expr *expr, Env *env) {
         } else if (strcmp(name, "repeat") == 0 && expr->as.call.count == 2) {
             double count_number;
             if (args[0].kind != V_STRING || !number_value(args[1], &count_number, expr->line)) {
-                if (args[0].kind != V_STRING) report_error(expr->line, "repeat expects a string and a count");
+                if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "repeat expects a string and a count");
             } else {
                 size_t source_length = strlen(args[0].as.string);
                 if (floor(count_number) != count_number || count_number < 0 || count_number > 1000000 ||
-                    (source_length && count_number > 16777216.0 / (double)source_length)) report_error(expr->line, "repeat count or result size is out of range");
+                    (source_length && count_number > 16777216.0 / (double)source_length)) report_error_at(expr->line, expr->column, "repeat count or result size is out of range");
                 else {
                     size_t count = (size_t)count_number, output_length = source_length * count;
                     char *output = malloc(output_length + 1);
@@ -913,7 +915,7 @@ static Value call_function(Expr *expr, Env *env) {
                 }
             }
         } else if (strcmp(name, "reverse") == 0 && expr->as.call.count == 1) {
-            if (args[0].kind != V_STRING) report_error(expr->line, "reverse expects a string");
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "reverse expects a string");
             else {
                 size_t n = strlen(args[0].as.string);
                 char *output = copy_range(args[0].as.string, n);
@@ -922,7 +924,7 @@ static Value call_function(Expr *expr, Env *env) {
                 free(args); return result;
             }
         } else if ((strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0) && expr->as.call.count == 1) {
-            if (args[0].kind != V_NUMBER) report_error(expr->line, "isfinite/isnan expects a number");
+            if (args[0].kind != V_NUMBER) report_error_at(expr->line, expr->column, "isfinite/isnan expects a number");
             else {
                 Value result = { .kind = V_BOOL, .as.boolean = strcmp(name, "isfinite") == 0 ? isfinite(args[0].as.number) : isnan(args[0].as.number) };
                 free(args); return result;
@@ -934,7 +936,7 @@ static Value call_function(Expr *expr, Env *env) {
                 if (!number_value(args[i], &number, expr->line)) { free(args); return nil_value(); }
                 total += number;
             }
-            if (!isfinite(total)) report_error(expr->line, "sum/average produced a non-finite result");
+            if (!isfinite(total)) report_error_at(expr->line, expr->column, "sum/average produced a non-finite result");
             else {
                 Value result = { .kind = V_NUMBER, .as.number = strcmp(name, "average") == 0 ? total / (double)expr->as.call.count : total };
                 free(args); return result;
@@ -943,7 +945,7 @@ static Value call_function(Expr *expr, Env *env) {
             double value, low, high;
             if (!number_value(args[0], &value, expr->line) || !number_value(args[1], &low, expr->line) ||
                 !number_value(args[2], &high, expr->line)) { free(args); return nil_value(); }
-            if (low > high) report_error(expr->line, "clamp lower bound exceeds upper bound");
+            if (low > high) report_error_at(expr->line, expr->column, "clamp lower bound exceeds upper bound");
             else {
                 Value result = { .kind = V_NUMBER, .as.number = fmin(fmax(value, low), high) };
                 free(args); return result;
@@ -967,20 +969,20 @@ static Value call_function(Expr *expr, Env *env) {
             Value result = { .kind = V_STRING, .as.string = copy_range(type_name, strlen(type_name)) };
             free(args); return result;
         } else if (strcmp(name, "length") == 0 && expr->as.call.count == 1) {
-            if (args[0].kind != V_STRING) report_error(expr->line, "length expects a string");
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "length expects a string");
             else {
                 Value result = { .kind = V_NUMBER, .as.number = (double)strlen(args[0].as.string) };
                 free(args); return result;
             }
         } else if (strcmp(name, "tonumber") == 0 && expr->as.call.count == 1) {
             if (args[0].kind == V_NUMBER) { Value result = args[0]; free(args); return result; }
-            if (args[0].kind != V_STRING) report_error(expr->line, "tonumber expects a string or number");
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "tonumber expects a string or number");
             else {
                 char *end = NULL;
                 errno = 0;
                 double parsed = strtod(args[0].as.string, &end);
                 while (end && isspace((unsigned char)*end)) ++end;
-                if (errno == ERANGE || end == args[0].as.string || !end || *end) report_error(expr->line, "tonumber could not parse the string");
+                if (errno == ERANGE || end == args[0].as.string || !end || *end) report_error_at(expr->line, expr->column, "tonumber could not parse the string");
                 else { Value result = { .kind = V_NUMBER, .as.number = parsed }; free(args); return result; }
             }
         } else if ((strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 ||
@@ -1002,19 +1004,19 @@ static Value call_function(Expr *expr, Env *env) {
             else if (strcmp(name, "log") == 0) result_number = log(x);
             else if (strcmp(name, "exp") == 0) result_number = exp(x);
             else if (strcmp(name, "sign") == 0) result_number = (x > 0) - (x < 0);
-            if (!isfinite(result_number)) report_error(expr->line, "math function produced a non-finite result");
+            if (!isfinite(result_number)) report_error_at(expr->line, expr->column, "math function produced a non-finite result");
             else { Value result = { .kind = V_NUMBER, .as.number = result_number }; free(args); return result; }
         } else if ((strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0) && expr->as.call.count == 2) {
             double x, y;
             if (!number_value(args[0], &x, expr->line) || !number_value(args[1], &y, expr->line)) { free(args); return nil_value(); }
             double result_number = strcmp(name, "hypot") == 0 ? hypot(x, y) : atan2(x, y);
-            if (!isfinite(result_number)) report_error(expr->line, "math function produced a non-finite result");
+            if (!isfinite(result_number)) report_error_at(expr->line, expr->column, "math function produced a non-finite result");
             else { Value result = { .kind = V_NUMBER, .as.number = result_number }; free(args); return result; }
         } else if ((strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0) && expr->as.call.count == 1) {
             double angle;
             if (!number_value(args[0], &angle, expr->line)) { free(args); return nil_value(); }
             double result_number = strcmp(name, "radians") == 0 ? angle * (3.14159265358979323846 / 180.0) : angle * (180.0 / 3.14159265358979323846);
-            if (!isfinite(result_number)) report_error(expr->line, "angle conversion produced a non-finite result");
+            if (!isfinite(result_number)) report_error_at(expr->line, expr->column, "angle conversion produced a non-finite result");
             else {
             Value result = { .kind = V_NUMBER, .as.number = result_number };
             free(args); return result;
@@ -1024,12 +1026,12 @@ static Value call_function(Expr *expr, Env *env) {
             if (!number_value(args[0], &x, expr->line) || !number_value(args[1], &y, expr->line)) { free(args); return nil_value(); }
             double result_number = strcmp(name, "pow") == 0 ? pow(x, y) :
                                    (strcmp(name, "min") == 0 ? fmin(x, y) : fmax(x, y));
-            if (!isfinite(result_number)) report_error(expr->line, "math function produced a non-finite result");
+            if (!isfinite(result_number)) report_error_at(expr->line, expr->column, "math function produced a non-finite result");
             else { Value result = { .kind = V_NUMBER, .as.number = result_number }; free(args); return result; }
         } else if (strcmp(name, "memread") == 0 && expr->as.call.count == 2) {
             double index;
-            if (args[0].kind != V_MEMORY || !number_value(args[1], &index, expr->line)) report_error(expr->line, "memread expects (memory, index)");
-            else if (index < 0 || index >= (double)args[0].as.memory->size || floor(index) != index) report_error(expr->line, "memory index out of bounds");
+            if (args[0].kind != V_MEMORY || !number_value(args[1], &index, expr->line)) report_error_at(expr->line, expr->column, "memread expects (memory, index)");
+            else if (index < 0 || index >= (double)args[0].as.memory->size || floor(index) != index) report_error_at(expr->line, expr->column, "memory index out of bounds");
             else {
                 unsigned char byte;
                 memory_read(args[0].as.memory, (size_t)index, &byte);
@@ -1038,8 +1040,8 @@ static Value call_function(Expr *expr, Env *env) {
             }
         } else if (strcmp(name, "memwrite") == 0 && expr->as.call.count == 3) {
             double index, byte;
-            if (args[0].kind != V_MEMORY || !number_value(args[1], &index, expr->line) || !number_value(args[2], &byte, expr->line)) report_error(expr->line, "memwrite expects (memory, index, byte)");
-            else if (index < 0 || index >= (double)args[0].as.memory->size || floor(index) != index || byte < 0 || byte > 255 || floor(byte) != byte) report_error(expr->line, "memwrite index or byte is out of range");
+            if (args[0].kind != V_MEMORY || !number_value(args[1], &index, expr->line) || !number_value(args[2], &byte, expr->line)) report_error_at(expr->line, expr->column, "memwrite expects (memory, index, byte)");
+            else if (index < 0 || index >= (double)args[0].as.memory->size || floor(index) != index || byte < 0 || byte > 255 || floor(byte) != byte) report_error_at(expr->line, expr->column, "memwrite index or byte is out of range");
             else {
                 memory_write(args[0].as.memory, (size_t)index, (unsigned char)byte);
                 free(args); return nil_value();
@@ -1053,7 +1055,7 @@ static Value call_function(Expr *expr, Env *env) {
             Value result = { .kind = V_STRING, .as.string = copy_range(buffer, strlen(buffer)) }; free(args); return result;
         }
     }
-    if (!failed) report_error(expr->line, "attempt to call a non-function value");
+    if (!failed) report_error_at(expr->line, expr->column, "attempt to call a non-function value");
     free(args); return nil_value();
 }
 
@@ -1062,7 +1064,7 @@ static Value evaluate(Expr *expr, Env *env) {
     if (expr->kind == E_VALUE) return expr->as.value;
     if (expr->kind == E_VARIABLE) {
         Value *value = find_value(env, expr->as.name);
-        if (!value) { report_error(expr->line, "use of an undefined variable"); return nil_value(); }
+        if (!value) { report_error_at(expr->line, expr->column, "use of an undefined variable"); return nil_value(); }
         return *value;
     }
     if (expr->kind == E_CALL) return call_function(expr, env);
@@ -1075,12 +1077,12 @@ static Value evaluate(Expr *expr, Env *env) {
     const char *op = expr->as.binary.op;
     if (strcmp(op, "define=") == 0) {
         if (expr->as.binary.left->kind != E_VARIABLE) {
-            report_error(expr->line, "define = expects a variable name on its left");
+            report_error_at(expr->line, expr->column, "define = expects a variable name on its left");
             return nil_value();
         }
         Value expected = evaluate(expr->as.binary.right, env);
         if (expected.kind != V_BOOL) {
-            report_error(expr->line, "define = expects yes or no on its right");
+            report_error_at(expr->line, expr->column, "define = expects yes or no on its right");
             return nil_value();
         }
         bool is_declared = find_value(env, expr->as.binary.left->as.name) != NULL;
@@ -1122,19 +1124,19 @@ static Value evaluate(Expr *expr, Env *env) {
     if (strcmp(op, "*") == 0) return (Value){ .kind = V_NUMBER, .as.number = a * b };
     if (strcmp(op, "**") == 0) {
         double result = pow(a, b);
-        if (!isfinite(result)) { report_error(expr->line, "exponentiation produced a non-finite result"); return nil_value(); }
+        if (!isfinite(result)) { report_error_at(expr->line, expr->column, "exponentiation produced a non-finite result"); return nil_value(); }
         return (Value){ .kind = V_NUMBER, .as.number = result };
     }
     if (strcmp(op, "/") == 0) {
-        if (b == 0) { report_error(expr->line, "division by zero"); return nil_value(); }
+        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
         return (Value){ .kind = V_NUMBER, .as.number = a / b };
     }
     if (strcmp(op, "//") == 0) {
-        if (b == 0) { report_error(expr->line, "division by zero"); return nil_value(); }
+        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
         return (Value){ .kind = V_NUMBER, .as.number = floor(a / b) };
     }
     if (strcmp(op, "%") == 0) {
-        if (b == 0) { report_error(expr->line, "division by zero"); return nil_value(); }
+        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
         return (Value){ .kind = V_NUMBER, .as.number = fmod(a, b) };
     }
     return nil_value();
@@ -1156,9 +1158,9 @@ static Result execute(Stmt *stmt, Env *env) {
         case S_MEMORY: {
             Value size_value = evaluate(stmt->as.memory.size, env); double size;
             if (!number_value(size_value, &size, stmt->line)) break;
-            if (size < 0 || size > 16777216 || floor(size) != size) { report_error(stmt->line, "memory size must be an integer from 0 to 16777216"); break; }
+            if (size < 0 || size > 16777216 || floor(size) != size) { report_error_at(stmt->line, stmt->column, "memory size must be an integer from 0 to 16777216"); break; }
             Memory *memory = memory_create((size_t)size);
-            if (!memory) { report_error(stmt->line, "unable to allocate memory buffer"); break; }
+            if (!memory) { report_error_at(stmt->line, stmt->column, "unable to allocate memory buffer"); break; }
             Value value = { .kind = V_MEMORY, .as.memory = memory };
             Value *slot = find_value(env, stmt->as.memory.name);
             if (slot) *slot = value; else define_value(env, stmt->as.memory.name, value);
@@ -1166,10 +1168,10 @@ static Result execute(Stmt *stmt, Env *env) {
         }
         case S_INCLUDE: {
             Value path = evaluate(stmt->as.expression, env);
-            if (path.kind != V_STRING) { report_error(stmt->line, "!#libinc expects a quoted .hly path"); break; }
+            if (path.kind != V_STRING) { report_error_at(stmt->line, stmt->column, "!#libinc expects a quoted .hly path"); break; }
             size_t path_length = strlen(path.as.string);
             if (path_length <= 4 || strcmp(path.as.string + path_length - 4, ".hly") != 0) {
-                report_error(stmt->line, "!#libinc imports must name a .hly Header Library Y file");
+                report_error_at(stmt->line, stmt->column, "!#libinc imports must name a .hly Header Library Y file");
                 break;
             }
             char *source = read_entire_file(path.as.string, NULL);
@@ -1183,7 +1185,7 @@ static Result execute(Stmt *stmt, Env *env) {
             filename = filename ? filename + 1 : path;
             size_t filename_length = strlen(filename);
             if (filename_length <= 4 || strcmp(filename + filename_length - 4, ".hly") != 0) {
-                report_error(stmt->line, "embedded imports must name a .hly file");
+                report_error_at(stmt->line, stmt->column, "embedded imports must name a .hly file");
                 break;
             }
             char *library_name = copy_range(filename, filename_length - 4);
@@ -1191,7 +1193,7 @@ static Result execute(Stmt *stmt, Env *env) {
             if (!source) {
                 char message[256];
                 snprintf(message, sizeof(message), "unknown embedded library '%%%s%%'", path);
-                report_error(stmt->line, message);
+                report_error_at(stmt->line, stmt->column, message);
                 free(library_name);
                 break;
             }
@@ -1201,10 +1203,10 @@ static Result execute(Stmt *stmt, Env *env) {
         }
         case S_ADEQUIT: {
             Value path = evaluate(stmt->as.expression, env);
-            if (path.kind != V_STRING) { report_error(stmt->line, "!#adeq expects a quoted .yaq path"); break; }
+            if (path.kind != V_STRING) { report_error_at(stmt->line, stmt->column, "!#adeq expects a quoted .yaq path"); break; }
             size_t path_length = strlen(path.as.string);
             if (path_length <= 4 || strcmp(path.as.string + path_length - 4, ".yaq") != 0) {
-                report_error(stmt->line, "Adequit imports must name a .yaq file");
+                report_error_at(stmt->line, stmt->column, "Adequit imports must name a .yaq file");
                 break;
             }
             char *source = read_entire_file(path.as.string, NULL);
@@ -1225,7 +1227,7 @@ static Result execute(Stmt *stmt, Env *env) {
         case S_WHILE: {
             size_t iterations = 0;
             while (truthy(evaluate(stmt->as.loop.condition, env)) && !failed) {
-                if (++iterations > 1000000) { report_error(stmt->line, "loop iteration limit exceeded"); break; }
+                if (++iterations > 1000000) { report_error_at(stmt->line, stmt->column, "loop iteration limit exceeded"); break; }
                 Result result = execute_list(stmt->as.loop.body, env);
                 if (result.returned) return result;
                 if (result.broke) break;
@@ -1258,7 +1260,7 @@ static bool run_source(const char *source, const char *path, Env *env) {
     Parser parser = { .path = path };
     tokenize(&parser, source);
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
-    if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error(peek(&parser)->line, "unexpected trailing input");
+    if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
     if (check_only && program) analyze_statements(program, env);
     if (!check_only && !failed) execute_list(program, env);
     active_path = old_path;
