@@ -90,7 +90,11 @@ stash first_byte = memread(!$bytes, 0)
 
 ### Header Library Y (`.hly`) and Adequits (`.yaq`)
 
-`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.\n\nAn **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.\n\n## Reading input
+`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.
+
+An **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.
+
+## Reading input
 
 Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
 
