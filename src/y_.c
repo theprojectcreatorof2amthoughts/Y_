@@ -478,7 +478,7 @@ static void synchronize_parser(Parser *p) {
         if (match(p, T_SEMI)) return;
         if (keyword(p, "done") || keyword(p, "else")) return;
         if (keyword(p, "stash") || keyword(p, "define") || keyword(p, "when") ||
-            keyword(p, "repeatwhile") || keyword(p, "give") || keyword(p, "escape") ||
+            keyword(p, "repeatwhile") || keyword(p, "lpdo") || keyword(p, "give") || keyword(p, "escape") ||
             keyword(p, "writescrn") || keyword(p, "errstate") || keyword(p, "memdesig"))
             return;
         ++p->at;
