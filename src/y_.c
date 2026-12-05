@@ -2503,24 +2503,24 @@ static bool read_bytecode_record(FILE *file, BytecodeInstruction *instruction,
 
 static int load_bytecode_file(const char *path) {
     FILE *file = fopen(path, "rb");
-    if (!file) { fprintf(stderr, "%s: error: %s\\n", path, strerror(errno)); return 1; }
+    if (!file) { fprintf(stderr, "%s: error: %s\n", path, strerror(errno)); return 1; }
     unsigned char magic[4];
     uint64_t source_length, instruction_count;
     if (fread(magic, 1, 4, file) != 4 || memcmp(magic, "YBC1", 4) != 0 ||
         !read_u64_le(file, &source_length) || !read_u64_le(file, &instruction_count) ||
         source_length > 64u * 1024u * 1024u || instruction_count > 10000000u) {
         fclose(file);
-        fprintf(stderr, "%s: error: invalid or unsupported YBC bytecode header\\n", path);
+        fprintf(stderr, "%s: error: invalid or unsupported YBC bytecode header\n", path);
         return 2;
     }
     char *source = malloc((size_t)source_length + 1);
-    if (!source) { fclose(file); fputs("out of memory\\n", stderr); exit(2); }
+    if (!source) { fclose(file); fputs("out of memory\n", stderr); exit(2); }
     if (fread(source, 1, (size_t)source_length, file) != source_length) {
         free(source); fclose(file);
-        fprintf(stderr, "%s: error: truncated YBC source section\\n", path);
+        fprintf(stderr, "%s: error: truncated YBC source section\n", path);
         return 2;
     }
-    source[source_length] = '\\0';
+    source[source_length] = '\0';
     const char *old_path = active_path, *old_source = active_source;
     active_path = path; active_source = source;
     failed = false; exception_pending = false; pending_exception = nil_value();
@@ -2533,14 +2533,14 @@ static int load_bytecode_file(const char *path) {
     if (!failed) analyze_statements(statements, new_env(NULL));
     Expr **expressions = calloc((size_t)next_expr_id + 1, sizeof(*expressions));
     Stmt **statement_map = calloc((size_t)next_stmt_id + 1, sizeof(*statement_map));
-    if (!expressions || !statement_map) { fputs("out of memory\\n", stderr); exit(2); }
+    if (!expressions || !statement_map) { fputs("out of memory\n", stderr); exit(2); }
     collect_statement_ids(statements, statement_map, (size_t)next_stmt_id + 1,
                           expressions, (size_t)next_expr_id + 1);
     BytecodeProgram *program = calloc(1, sizeof(*program));
-    if (!program) { fputs("out of memory\\n", stderr); exit(2); }
+    if (!program) { fputs("out of memory\n", stderr); exit(2); }
     program->count = program->capacity = (size_t)instruction_count;
     program->instructions = calloc(program->count ? program->count : 1, sizeof(*program->instructions));
-    if (!program->instructions) { fputs("out of memory\\n", stderr); exit(2); }
+    if (!program->instructions) { fputs("out of memory\n", stderr); exit(2); }
     bool valid = !failed;
     for (size_t i = 0; i < program->count && valid; ++i)
         valid = read_bytecode_record(file, &program->instructions[i], expressions,
@@ -2550,14 +2550,14 @@ static int load_bytecode_file(const char *path) {
     if (ferror(file)) valid = false;
     fclose(file);
     if (!valid && !failed) {
-        fprintf(stderr, "%s: error: malformed YBC instruction stream\\n", path);
+        fprintf(stderr, "%s: error: malformed YBC instruction stream\n", path);
         failed = true;
     }
     if (!failed) (void)execute_bytecode(program, new_env(NULL));
     if (exception_pending && !failed) {
         fputs("uncaught exception: ", stderr);
         write_value(stderr, pending_exception);
-        fputc('\\n', stderr);
+        fputc('\n', stderr);
         report_error_at(1, 1, "uncaught exception");
         exception_pending = false;
     }
