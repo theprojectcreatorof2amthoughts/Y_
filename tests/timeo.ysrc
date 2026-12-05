@@ -1,3 +1,4 @@
+ $# invalid-leading-space-comment should not be here
 stash delay = 0.025
 timeo(delay)
 writescrn >^ "timeo-ok"
