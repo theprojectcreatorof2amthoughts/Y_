@@ -44,7 +44,11 @@ typedef struct Value {
 struct Collection { bool table; Value *items; char **keys; size_t count, capacity; };
 
 struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; };
-struct Env { char **names; Value *values; unsigned char *number_types; size_t count, capacity; Env *parent; };
+struct Env {
+    char **names; Value *values; unsigned char *number_types;
+    size_t count, capacity; Env *parent;
+    char **exports; size_t export_count, export_capacity;
+};
 
 typedef enum { E_VALUE, E_VARIABLE, E_UNARY, E_BINARY, E_CALL } ExprKind;
 struct Expr {
@@ -61,7 +65,7 @@ struct Expr {
 };
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
-               S_EMBEDDED_INCLUDE, S_ADEQUIT,
+               S_EMBEDDED_INCLUDE, S_ADEQUIT, S_IMPORT, S_EXPORT,
                S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY } StmtKind;
 struct Stmt {
     StmtKind kind;
@@ -72,6 +76,8 @@ struct Stmt {
         struct { char *name; Expr *value; unsigned char number_type; } variable;
         Expr *expression;
         struct { char *name; Expr *size; } memory;
+        struct { char *path; char *alias; } import_stmt;
+        char *export_name;
         char *embedded_library;
         struct { char *name; char **params; size_t count; Stmt *body; } function;
         struct { Expr *value; } returned;
@@ -619,6 +625,31 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             stmt = new_stmt(S_MEMORY, start.line, start.column); stmt->as.memory.name = name.text;
             if (!match(p, T_COMMA) && !match(p, T_ASSIGN)) report_error(peek(p)->line, "expected ',' before memory size");
             stmt->as.memory.size = parse_expression(p, 1);
+        } else if (match_keyword(p, "import")) {
+            stmt = new_stmt(S_IMPORT, start.line, start.column);
+            Token path = *peek(p);
+            if (!expect(p, T_STRING, "expected a quoted .ysrc module path after import")) {
+                if (check_only) { synchronize_parser(p); continue; }
+                break;
+            }
+            stmt->as.import_stmt.path = path.text;
+            expect_keyword(p, "as");
+            Token alias = *peek(p);
+            if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
+                report_error_at(peek(p)->line, peek(p)->column, "expected a module alias after as");
+                if (check_only) { synchronize_parser(p); continue; }
+                break;
+            }
+            stmt->as.import_stmt.alias = alias.text;
+        } else if (match_keyword(p, "export")) {
+            Token name = *peek(p);
+            if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
+                report_error_at(peek(p)->line, peek(p)->column, "expected a name after export");
+                if (check_only) { synchronize_parser(p); continue; }
+                break;
+            }
+            stmt = new_stmt(S_EXPORT, start.line, start.column);
+            stmt->as.export_name = name.text;
         } else if (match(p, T_LIBINC)) {
             stmt = new_stmt(S_INCLUDE, start.line, start.column);
             stmt->as.expression = parse_expression(p, 1);
@@ -788,6 +819,18 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 /* Their paths are expressions; imports are not executed by analysis. */
                 analyze_expression(s->as.expression, scope);
                 break;
+            case S_IMPORT:
+                define_value(scope, s->as.import_stmt.alias, nil_value());
+                break;
+            case S_EXPORT:
+                if (scope->parent)
+                    report_error_at(s->line, s->column, "export declarations are only allowed at module scope");
+                else if (!find_value(scope, s->as.export_name)) {
+                    char message[256];
+                    snprintf(message, sizeof(message), "cannot export undefined name '%s'", s->as.export_name);
+                    report_error_at(s->line, s->column, message);
+                }
+                break;
             case S_TRY: {
                 analyze_statements(s->as.try_stmt.body, scope);
                 if (s->as.try_stmt.handler) {
@@ -798,6 +841,7 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 analyze_statements(s->as.try_stmt.finally_body, scope);
                 break;
             }
+            case S_IMPORT: case S_EXPORT:
             case S_EMBEDDED_INCLUDE: case S_BREAK:
                 break;
         }
@@ -1634,6 +1678,67 @@ static Result execute(Stmt *stmt, Env *env) {
             Value value = { .kind = V_MEMORY, .as.memory = memory };
             Value *slot = find_value(env, stmt->as.memory.name);
             if (slot) *slot = value; else define_value(env, stmt->as.memory.name, value);
+            break;
+        }
+        case S_IMPORT: {
+            size_t path_length = strlen(stmt->as.import_stmt.path);
+            if (path_length <= 5 || strcmp(stmt->as.import_stmt.path + path_length - 5, ".ysrc") != 0) {
+                report_error_at(stmt->line, stmt->column, "import expects a .ysrc module path");
+                break;
+            }
+            char *module_source = read_entire_file(stmt->as.import_stmt.path, NULL);
+            if (!module_source) { failed = true; break; }
+            Env *module_env = new_env(NULL);
+            bool loaded = run_source(module_source, stmt->as.import_stmt.path, module_env);
+            free(module_source);
+            if (!loaded || failed || exception_pending) break;
+            Collection *exports = calloc(1, sizeof(*exports));
+            if (!exports) { fputs("out of memory\\n", stderr); exit(2); }
+            exports->table = true;
+            exports->count = exports->capacity = module_env->export_count;
+            if (exports->count) {
+                exports->keys = calloc(exports->count, sizeof(char *));
+                exports->items = calloc(exports->count, sizeof(Value));
+                if (!exports->keys || !exports->items) { fputs("out of memory\\n", stderr); exit(2); }
+            }
+            for (size_t i = 0; i < exports->count; ++i) {
+                exports->keys[i] = copy_range(module_env->exports[i], strlen(module_env->exports[i]));
+                Value *exported = find_value(module_env, module_env->exports[i]);
+                if (!exported) {
+                    report_error_at(stmt->line, stmt->column, "module export disappeared during loading");
+                    break;
+                }
+                exports->items[i] = *exported;
+            }
+            if (!failed) {
+                Value module = { .kind = V_TABLE, .as.collection = exports };
+                define_value(env, stmt->as.import_stmt.alias, module);
+            }
+            break;
+        }
+        case S_EXPORT: {
+            if (env->parent) {
+                report_error_at(stmt->line, stmt->column, "export declarations are only allowed at module scope");
+                break;
+            }
+            if (!find_value(env, stmt->as.export_name)) {
+                char message[256];
+                snprintf(message, sizeof(message), "cannot export undefined name '%s'", stmt->as.export_name);
+                report_error_at(stmt->line, stmt->column, message);
+                break;
+            }
+            bool already_exported = false;
+            for (size_t i = 0; i < env->export_count; ++i)
+                if (strcmp(env->exports[i], stmt->as.export_name) == 0) already_exported = true;
+            if (!already_exported) {
+                if (env->export_count == env->export_capacity) {
+                    size_t cap = env->export_capacity ? env->export_capacity * 2 : 8;
+                    char **grown = realloc(env->exports, cap * sizeof(char *));
+                    if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+                    env->exports = grown; env->export_capacity = cap;
+                }
+                env->exports[env->export_count++] = stmt->as.export_name;
+            }
             break;
         }
         case S_INCLUDE: {
