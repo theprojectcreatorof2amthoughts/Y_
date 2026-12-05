@@ -945,6 +945,7 @@ static void write_value(FILE *out, Value value) {
 
 typedef struct { bool returned, broke; Value value; } Result;
 static Value evaluate(Expr *expr, Env *env);
+static Value resume_coroutine(Coroutine *coroutine, int line);
 static Result execute(Stmt *stmt, Env *env);
 static Result execute_list(Stmt *stmt, Env *env);
 static bool run_source(const char *source, const char *path, Env *env);
@@ -1026,7 +1027,51 @@ static Value call_function(Expr *expr, Env *env) {
     }
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        if (strcmp(name, "raise") == 0 && expr->as.call.count == 1) {
+        if (strcmp(name, "coroutine") == 0 && expr->as.call.count >= 1) {
+            if (args[0].kind != V_FUNCTION) {
+                report_error_at(expr->line, expr->column, "coroutine expects a procedure as its first argument");
+            } else {
+                Function *function = args[0].as.function;
+                if (expr->as.call.count - 1 > function->param_count) {
+                    report_error_at(expr->line, expr->column, "too many arguments for coroutine procedure");
+                } else {
+                    Coroutine *coroutine = calloc(1, sizeof(*coroutine));
+                    if (!coroutine) { fputs("out of memory\\n", stderr); exit(2); }
+                    coroutine->function = function;
+                    coroutine->env = new_env(function->closure);
+                    for (size_t i = 0; i < function->param_count; ++i)
+                        define_value(coroutine->env, function->params[i],
+                            i + 1 < expr->as.call.count ? args[i + 1] : nil_value());
+                    coroutine->frames = calloc(1, sizeof(CoroutineFrame));
+                    if (!coroutine->frames) { fputs("out of memory\\n", stderr); exit(2); }
+                    coroutine->frame_capacity = coroutine->frame_count = 1;
+                    coroutine->frames[0] = (CoroutineFrame){
+                        .kind = CF_BLOCK, .next = function->body, .env = coroutine->env
+                    };
+                    Value result = { .kind = V_COROUTINE, .as.coroutine = coroutine };
+                    free(args); return result;
+                }
+            }
+        } else if (strcmp(name, "resume") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_COROUTINE)
+                report_error_at(expr->line, expr->column, "resume expects a coroutine");
+            else {
+                Value result = resume_coroutine(args[0].as.coroutine, expr->line);
+                free(args); return result;
+            }
+        } else if ((strcmp(name, "iscoroutine") == 0 || strcmp(name, "coroutinedone") == 0) &&
+                   expr->as.call.count == 1) {
+            if (strcmp(name, "iscoroutine") == 0) {
+                Value result = { .kind = V_BOOL, .as.boolean = args[0].kind == V_COROUTINE };
+                free(args); return result;
+            }
+            if (args[0].kind != V_COROUTINE)
+                report_error_at(expr->line, expr->column, "coroutinedone expects a coroutine");
+            else {
+                Value result = { .kind = V_BOOL, .as.boolean = args[0].as.coroutine->done };
+                free(args); return result;
+            }
+        } else if (strcmp(name, "raise") == 0 && expr->as.call.count == 1) {
             pending_exception = args[0];
             exception_pending = true;
             free(args); return nil_value();
@@ -1944,6 +1989,9 @@ static Result execute(Stmt *stmt, Env *env) {
         }
         case S_RETURN: return (Result){ .returned = true, .value = stmt->as.returned.value ? evaluate(stmt->as.returned.value, env) : nil_value() };
         case S_BREAK: return (Result){ .broke = true };
+        case S_YIELD:
+            report_error_at(stmt->line, stmt->column, "yield may only be executed inside a coroutine");
+            break;
         case S_TRY: {
             Result prior = execute_list(stmt->as.try_stmt.body, env);
             if (exception_pending && stmt->as.try_stmt.handler) {
