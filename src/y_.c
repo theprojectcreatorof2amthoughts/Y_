@@ -911,7 +911,7 @@ static Value call_function(Expr *expr, Env *env) {
             double size;
             if (!number_value(args[0], &size, expr->line)) { free(args); return nil_value(); }
             if (floor(size) != size || size < 0 || size > 1000000)
-                report_error_at(expr->line, expr->line, "array size must be a whole number from 0 to 1000000");
+                report_error_at(expr->line, expr->column, "array size must be a whole number from 0 to 1000000");
             else {
                 Collection *c = calloc(1, sizeof(*c));
                 if (!c) { fputs("out of memory\\n", stderr); exit(2); }
