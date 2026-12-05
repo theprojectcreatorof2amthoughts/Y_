@@ -22,6 +22,18 @@ libraries embedded when the Y_ project is built.
 
 `gyy` also accepts one textual LLVM IR `.ll` file by itself due to keeping this in the newest version of `gyy`, because it used LLVM when experimental.
 
+## Building a loadable Y_ module
+
+Use `--module` to build a platform-native `.ycm` shared library instead of a standalone executable:
+
+~~~sh
+gyy --module library.yc helpers.yc -o library.ycm
+~~~
+
+The first `.yc` file is the module entry. Additional `.yc`, `.hly`, and `.yaq` files are bundled and initialized in the same Y_ environment, just like ordinary multi-file `gyy` builds. The module exports the versioned C ABI symbols `y_module_abi_version`, `y_module_name`, and `y_module_run`. Y++ loads it with `ylang++ --y-module library.ycm program.ycpp`. A `.ycm` is native to its build platform and architecture.
+
+This initial module ABI executes a Y_ module in its own Y_ runtime environment. It does not yet expose Y_ variables or procedures as Y++ values; cross-language function/value exports are a later ABI layer.
+
 ## Diagnostics and warning options
 
 `gyy --check file.yc` parses source without executing it or invoking Clang. When it encounters independent syntax errors, it attempts to recover at the next Y_ statement and reports multiple diagnostics, such as `source.yc:12:1: error: ...`. The compiler also performs a static name-analysis pass before invoking Clang: references to undefined variables and calls to undefined functions are rejected at compile time, including references inside procedure bodies. This pass does not execute the source program. The check mode accepts linked `.yc`, `.hly`, and `.yaq` files and requires at least one `.yc` entry file, although `gyy` automatically checks the files when compiling without `--check`.
