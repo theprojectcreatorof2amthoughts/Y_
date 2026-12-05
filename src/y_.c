@@ -36,15 +36,22 @@ typedef struct Function Function;
 typedef struct Env Env;
 typedef struct Coroutine Coroutine;
 typedef struct CoroutineFrame CoroutineFrame;
+typedef struct BytecodeProgram BytecodeProgram;
 typedef enum {
     BC_PUSH_VALUE, BC_LOAD, BC_UNARY, BC_BINARY, BC_CALL,
-    BC_SHORT_AND, BC_SHORT_OR, BC_DEFINE, BC_HALT
+    BC_SHORT_AND, BC_SHORT_OR, BC_DEFINE, BC_HALT,
+    BC_EXEC_STMT, BC_JUMP, BC_JUMP_IF_FALSE, BC_RETURN
 } BytecodeOpcode;
 typedef struct {
     BytecodeOpcode opcode;
     Expr *expression;
+    Stmt *statement;
     size_t target;
 } BytecodeInstruction;
+struct BytecodeProgram {
+    BytecodeInstruction *instructions;
+    size_t count, capacity;
+};
 
 typedef struct Collection Collection;
 typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE, V_COROUTINE } ValueKind;
@@ -54,7 +61,7 @@ typedef struct Value {
 } Value;
 struct Collection { bool table; Value *items; char **keys; size_t count, capacity; };
 
-struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; };
+struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; BytecodeProgram *bytecode; };
 struct Env {
     char **names; Value *values; unsigned char *number_types;
     size_t count, capacity; Env *parent;
@@ -945,6 +952,8 @@ static void write_value(FILE *out, Value value) {
 
 typedef struct { bool returned, broke; Value value; } Result;
 static Value evaluate(Expr *expr, Env *env);
+static BytecodeProgram *compile_statement_bytecode(Stmt *statements);
+static Result execute_bytecode(BytecodeProgram *program, Env *env);
 static Value resume_coroutine(Coroutine *coroutine, int line);
 static Result execute(Stmt *stmt, Env *env);
 static Result execute_list(Stmt *stmt, Env *env);
@@ -1021,7 +1030,8 @@ static Value call_function(Expr *expr, Env *env) {
         Env *call_env = new_env(function->closure);
         for (size_t i = 0; i < function->param_count; ++i)
             define_value(call_env, function->params[i], i < expr->as.call.count ? args[i] : nil_value());
-        Result result = execute_list(function->body, call_env);
+        if (!function->bytecode) function->bytecode = compile_statement_bytecode(function->body);
+        Result result = execute_bytecode(function->bytecode, call_env);
         free(args);
         return result.returned ? result.value : nil_value();
     }
@@ -1984,6 +1994,7 @@ static Result execute(Stmt *stmt, Env *env) {
             Function *function = calloc(1, sizeof(*function));
             function->name = stmt->as.function.name; function->params = stmt->as.function.params;
             function->param_count = stmt->as.function.count; function->body = stmt->as.function.body; function->closure = env;
+            function->bytecode = compile_statement_bytecode(function->body);
             Value value = { .kind = V_FUNCTION, .as.function = function };
             define_value(env, function->name, value); break;
         }
@@ -2053,6 +2064,144 @@ static Result execute_list(Stmt *stmt, Env *env) {
     for (; stmt && !failed && !exception_pending; stmt = stmt->next) {
         Result result = execute(stmt, env);
         if (result.returned || result.broke) return result;
+    }
+    return (Result){0};
+}
+
+typedef struct { size_t *breaks; size_t count, capacity; } BytecodeLoop;
+
+static void bytecode_emit(BytecodeProgram *program, BytecodeOpcode opcode,
+                          Expr *expression, Stmt *statement, size_t target) {
+    if (program->count == program->capacity) {
+        size_t capacity = program->capacity ? program->capacity * 2 : 32;
+        BytecodeInstruction *grown = realloc(program->instructions, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        program->instructions = grown;
+        program->capacity = capacity;
+    }
+    program->instructions[program->count++] =
+        (BytecodeInstruction){ opcode, expression, statement, target };
+}
+
+static void bytecode_add_break(BytecodeLoop *loop, size_t pc) {
+    if (loop->count == loop->capacity) {
+        size_t capacity = loop->capacity ? loop->capacity * 2 : 4;
+        size_t *grown = realloc(loop->breaks, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        loop->breaks = grown;
+        loop->capacity = capacity;
+    }
+    loop->breaks[loop->count++] = pc;
+}
+
+static void bytecode_patch_breaks(BytecodeProgram *program, BytecodeLoop *loop) {
+    for (size_t i = 0; i < loop->count; ++i)
+        program->instructions[loop->breaks[i]].target = program->count;
+    free(loop->breaks);
+}
+
+static void compile_statement_list(BytecodeProgram *program, Stmt *stmt, BytecodeLoop *loop);
+
+static void compile_statement(BytecodeProgram *program, Stmt *stmt, BytecodeLoop *loop) {
+    switch (stmt->kind) {
+        case S_IF: {
+            size_t branch = program->count;
+            bytecode_emit(program, BC_JUMP_IF_FALSE, stmt->as.conditional.condition, NULL, 0);
+            compile_statement_list(program, stmt->as.conditional.yes, loop);
+            if (stmt->as.conditional.no) {
+                size_t skip = program->count;
+                bytecode_emit(program, BC_JUMP, NULL, NULL, 0);
+                program->instructions[branch].target = program->count;
+                compile_statement_list(program, stmt->as.conditional.no, loop);
+                program->instructions[skip].target = program->count;
+            } else {
+                program->instructions[branch].target = program->count;
+            }
+            break;
+        }
+        case S_WHILE: {
+            size_t start = program->count;
+            size_t branch = program->count;
+            bytecode_emit(program, BC_JUMP_IF_FALSE, stmt->as.loop.condition, NULL, 0);
+            BytecodeLoop nested = {0};
+            compile_statement_list(program, stmt->as.loop.body, &nested);
+            bytecode_emit(program, BC_JUMP, NULL, NULL, start);
+            program->instructions[branch].target = program->count;
+            bytecode_patch_breaks(program, &nested);
+            break;
+        }
+        case S_LPDO: {
+            if (stmt->as.for_loop.initializer)
+                bytecode_emit(program, BC_EXEC_STMT, NULL, stmt->as.for_loop.initializer, 0);
+            size_t start = program->count;
+            size_t branch = program->count;
+            bytecode_emit(program, BC_JUMP_IF_FALSE, stmt->as.for_loop.condition, NULL, 0);
+            BytecodeLoop nested = {0};
+            compile_statement_list(program, stmt->as.for_loop.body, &nested);
+            if (stmt->as.for_loop.update)
+                bytecode_emit(program, BC_EXEC_STMT, NULL, stmt->as.for_loop.update, 0);
+            bytecode_emit(program, BC_JUMP, NULL, NULL, start);
+            program->instructions[branch].target = program->count;
+            bytecode_patch_breaks(program, &nested);
+            break;
+        }
+        case S_BREAK:
+            if (loop) {
+                bytecode_add_break(loop, program->count);
+                bytecode_emit(program, BC_JUMP, NULL, NULL, 0);
+            } else {
+                bytecode_emit(program, BC_EXEC_STMT, NULL, stmt, 0);
+            }
+            break;
+        case S_RETURN:
+            bytecode_emit(program, BC_RETURN, stmt->as.returned.value, stmt, 0);
+            break;
+        default:
+            bytecode_emit(program, BC_EXEC_STMT, NULL, stmt, 0);
+            break;
+    }
+}
+
+static void compile_statement_list(BytecodeProgram *program, Stmt *stmt, BytecodeLoop *loop) {
+    for (; stmt; stmt = stmt->next) compile_statement(program, stmt, loop);
+}
+
+static BytecodeProgram *compile_statement_bytecode(Stmt *statements) {
+    BytecodeProgram *program = calloc(1, sizeof(*program));
+    if (!program) { fputs("out of memory\\n", stderr); exit(2); }
+    compile_statement_list(program, statements, NULL);
+    return program;
+}
+
+static Result execute_bytecode(BytecodeProgram *program, Env *env) {
+    if (!program) return (Result){0};
+    size_t pc = 0, iterations = 0;
+    while (pc < program->count && !failed && !exception_pending) {
+        if (++iterations > 10000000) {
+            report_error(1, "bytecode instruction limit exceeded");
+            break;
+        }
+        BytecodeInstruction *instruction = &program->instructions[pc++];
+        switch (instruction->opcode) {
+            case BC_EXEC_STMT: {
+                Result result = execute(instruction->statement, env);
+                if (result.returned || result.broke) return result;
+                break;
+            }
+            case BC_JUMP:
+                pc = instruction->target;
+                break;
+            case BC_JUMP_IF_FALSE:
+                if (!truthy(evaluate(instruction->expression, env)))
+                    pc = instruction->target;
+                break;
+            case BC_RETURN:
+                return (Result){ .returned = true,
+                    .value = instruction->expression ? evaluate(instruction->expression, env) : nil_value() };
+            default:
+                report_error(1, "invalid opcode in statement bytecode");
+                return (Result){0};
+        }
     }
     return (Result){0};
 }
@@ -2196,7 +2345,10 @@ static bool run_source(const char *source, const char *path, Env *env) {
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
     if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
     if (check_only && program) analyze_statements(program, env);
-    if (!check_only && !failed) execute_list(program, env);
+    if (!check_only && !failed) {
+        BytecodeProgram *bytecode = compile_statement_bytecode(program);
+        (void)execute_bytecode(bytecode, env);
+    }
     if (!check_only && source_depth == 1 && exception_pending) {
         fputs("uncaught exception: ", stderr);
         write_value(stderr, pending_exception);
