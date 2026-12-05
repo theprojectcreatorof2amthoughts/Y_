@@ -17,7 +17,7 @@ Y_ is currently a compact tree-walk interpreter organized around explicit subsys
 2. The lexer converts source characters into tokens with line metadata.
 3. The parser builds a linked statement tree and expression tree.
 4. The evaluator resolves values in chained environments and executes statements directly.
-5. `!#inclib %path.hly%` imports execute an embedded library in the caller's environment; `!#libinc` loads external `.ysrc` files; `!#adeq` loads external `.yaq` Adequits into the caller's environment; memory built-ins delegate to the checked memory module.
+5. `!#inclib %path.hly%` imports execute an embedded library in the caller's environment; `!#libinc` loads external `.hly` libraries; `!#adeq` loads external `.yaq` Adequits into the caller's environment; memory built-ins delegate to the checked memory module.
 
 The interpreter currently favors a small dependency-free implementation over bytecode compilation. Its next natural boundaries are separate lexer/parser/runtime translation units and a public embedding API.
 
