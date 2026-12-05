@@ -13,10 +13,10 @@ Y_ is a modular scripting language implemented in portable C11. It uses its own 
 
 ```sh
 make
-./ylang examples/hello.ysrc
-./ylang examples/project.ysrc
+./ylang examples/modern.ysrc
+./ylang examples/advanced.ysrc
 
-gyy examples/project.ysrc -o project
+gyy examples/modern.ysrc -o project
 ./project
 
 gyy --check examples/modern.ysrc
