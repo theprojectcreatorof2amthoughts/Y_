@@ -4,6 +4,7 @@
 #include <math.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,18 +35,50 @@ typedef struct Expr Expr;
 typedef struct Stmt Stmt;
 typedef struct Function Function;
 typedef struct Env Env;
-
-typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY } ValueKind;
+typedef struct Coroutine Coroutine;
+typedef struct BytecodeProgram BytecodeProgram;
+typedef enum {
+    BC_PUSH_VALUE, BC_LOAD, BC_UNARY, BC_BINARY, BC_CALL,
+    BC_SHORT_AND, BC_SHORT_OR, BC_DEFINE, BC_HALT,
+    BC_EXEC_STMT, BC_JUMP, BC_JUMP_IF_FALSE, BC_RETURN, BC_YIELD
+} BytecodeOpcode;
 typedef struct {
-    ValueKind kind;
-    union { double number; char *string; bool boolean; Function *function; Memory *memory; } as;
-} Value;
+    BytecodeOpcode opcode;
+    Expr *expression;
+    Stmt *statement;
+    size_t target;
+} BytecodeInstruction;
+struct BytecodeProgram {
+    BytecodeInstruction *instructions;
+    size_t count, capacity;
+};
 
-struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; };
-struct Env { char **names; Value *values; unsigned char *number_types; size_t count, capacity; Env *parent; };
+typedef struct Collection Collection;
+typedef enum { V_NIL, V_NUMBER, V_STRING, V_BOOL, V_FUNCTION, V_MEMORY, V_LIST, V_ARRAY, V_TABLE, V_COROUTINE } ValueKind;
+typedef struct Value {
+    ValueKind kind;
+    union { double number; char *string; bool boolean; Function *function; Memory *memory; Collection *collection; Coroutine *coroutine; } as;
+} Value;
+struct Collection { bool table; Value *items; char **keys; size_t count, capacity; };
+
+struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; BytecodeProgram *bytecode; };
+struct Env {
+    char **names; Value *values; unsigned char *number_types;
+    size_t count, capacity; Env *parent;
+    char **exports; size_t export_count, export_capacity;
+};
+struct Coroutine {
+    Function *function;
+    Env *env;
+    BytecodeProgram *bytecode;
+    size_t pc;
+    size_t instructions_executed;
+    bool done;
+};
 
 typedef enum { E_VALUE, E_VARIABLE, E_UNARY, E_BINARY, E_CALL } ExprKind;
 struct Expr {
+    uint32_t id;
     ExprKind kind;
     int line;
     int column;
@@ -56,12 +89,16 @@ struct Expr {
         struct { char *op; Expr *left, *right; } binary;
         struct { Expr *callee; Expr **args; size_t count; } call;
     } as;
+    BytecodeInstruction *bytecode;
+    size_t bytecode_count, bytecode_capacity;
+    bool bytecode_ready;
 };
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
-               S_EMBEDDED_INCLUDE, S_ADEQUIT,
-               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK } StmtKind;
+               S_EMBEDDED_INCLUDE, S_ADEQUIT, S_IMPORT, S_EXPORT,
+               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD } StmtKind;
 struct Stmt {
+    uint32_t id;
     StmtKind kind;
     int line;
     int column;
@@ -70,16 +107,24 @@ struct Stmt {
         struct { char *name; Expr *value; unsigned char number_type; } variable;
         Expr *expression;
         struct { char *name; Expr *size; } memory;
+        struct { char *path; char *alias; } import_stmt;
+        char *export_name;
         char *embedded_library;
         struct { char *name; char **params; size_t count; Stmt *body; } function;
         struct { Expr *value; } returned;
         struct { Expr *condition; Stmt *yes, *no; } conditional;
         struct { Expr *condition; Stmt *body; } loop;
         struct { Stmt *initializer; Expr *condition; Stmt *update; Stmt *body; } for_loop;
+        struct { Stmt *body; char *name; Stmt *handler; Stmt *finally_body; } try_stmt;
+        Expr *yielded;
     } as;
 };
 
+static uint32_t next_expr_id;
+static uint32_t next_stmt_id;
 static bool failed;
+static bool exception_pending;
+static Value pending_exception;
 static bool check_only;
 static const char *active_path = "<input>";
 static const char *active_source;
@@ -354,13 +399,13 @@ static bool expect_keyword(Parser *p, const char *name) {
 static Expr *new_expr(ExprKind kind, int line, int column) {
     Expr *expr = calloc(1, sizeof(*expr));
     if (!expr) { fputs("out of memory\n", stderr); exit(2); }
-    expr->kind = kind; expr->line = line; expr->column = column; return expr;
+    expr->id = ++next_expr_id; expr->kind = kind; expr->line = line; expr->column = column; return expr;
 }
 
 static Stmt *new_stmt(StmtKind kind, int line, int column) {
     Stmt *stmt = calloc(1, sizeof(*stmt));
     if (!stmt) { fputs("out of memory\n", stderr); exit(2); }
-    stmt->kind = kind; stmt->line = line; stmt->column = column; return stmt;
+    stmt->id = ++next_stmt_id; stmt->kind = kind; stmt->line = line; stmt->column = column; return stmt;
 }
 
 static Expr *parse_expression(Parser *p, int minimum);
@@ -485,9 +530,14 @@ static void synchronize_parser(Parser *p) {
     }
 }
 
-static Stmt *parse_block(Parser *p, bool stop_at_else) {
+static Stmt *parse_block(Parser *p, bool stop_at_else);
+
+static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
     Stmt *head = NULL, **tail = &head;
-    while (peek(p)->kind != T_EOF && !keyword(p, "done") && !(stop_at_else && keyword(p, "else")) && (!failed || check_only)) {
+    while (peek(p)->kind != T_EOF && !keyword(p, "done") &&
+           !(stop_at_else && keyword(p, "else")) &&
+           !(stop_at_try && (keyword(p, "rescue") || keyword(p, "ensure"))) &&
+           (!failed || check_only)) {
         if (match(p, T_SEMI)) continue;
         size_t before = p->at;
         Stmt *stmt = NULL;
@@ -521,6 +571,26 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
                 expect(p, T_RPAREN, "expected ')' after parameters");
             }
             stmt->as.function.body = parse_block(p, false);
+            expect_keyword(p, "done");
+        } else if (match_keyword(p, "attempt")) {
+            stmt = new_stmt(S_TRY, start.line, start.column);
+            stmt->as.try_stmt.body = parse_block_mode(p, false, true);
+            if (match_keyword(p, "rescue")) {
+                Token error_name = *peek(p);
+                if (!expect(p, T_NAME, "expected an exception variable after rescue")) {
+                    if (check_only) { synchronize_parser(p); continue; }
+                    break;
+                }
+                stmt->as.try_stmt.name = error_name.text;
+                expect_keyword(p, "doit");
+                stmt->as.try_stmt.handler = parse_block_mode(p, false, true);
+            }
+            if (match_keyword(p, "ensure")) {
+                expect_keyword(p, "doit");
+                stmt->as.try_stmt.finally_body = parse_block(p, false);
+            } else if (!stmt->as.try_stmt.handler) {
+                report_error_at(start.line, start.column, "attempt requires a rescue or ensure block");
+            }
             expect_keyword(p, "done");
         } else if (match_keyword(p, "when")) {
             stmt = new_stmt(S_IF, start.line, start.column);
@@ -568,6 +638,13 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
             expect(p, T_RPAREN, "expected ')' after lpdo header");
             stmt->as.for_loop.body = parse_block(p, false);
             expect_keyword(p, "done");
+        } else if (match_keyword(p, "yield")) {
+            stmt = new_stmt(S_YIELD, start.line, start.column);
+            if (peek(p)->kind != T_SEMI && !keyword(p, "done") &&
+                !keyword(p, "else") && !keyword(p, "rescue") && !keyword(p, "ensure"))
+                stmt->as.yielded = parse_expression(p, 1);
+            else
+                report_error_at(start.line, start.column, "yield requires a value (use 'void' to yield no value)");
         } else if (match_keyword(p, "give")) {
             stmt = new_stmt(S_RETURN, start.line, start.column);
             if (peek(p)->kind != T_SEMI && !keyword(p, "done") && peek(p)->kind != T_EOF)
@@ -589,6 +666,31 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
             stmt = new_stmt(S_MEMORY, start.line, start.column); stmt->as.memory.name = name.text;
             if (!match(p, T_COMMA) && !match(p, T_ASSIGN)) report_error(peek(p)->line, "expected ',' before memory size");
             stmt->as.memory.size = parse_expression(p, 1);
+        } else if (match_keyword(p, "import")) {
+            stmt = new_stmt(S_IMPORT, start.line, start.column);
+            Token path = *peek(p);
+            if (!expect(p, T_STRING, "expected a quoted .ysrc module path after import")) {
+                if (check_only) { synchronize_parser(p); continue; }
+                break;
+            }
+            stmt->as.import_stmt.path = path.text;
+            expect_keyword(p, "as");
+            Token alias = *peek(p);
+            if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
+                report_error_at(peek(p)->line, peek(p)->column, "expected a module alias after as");
+                if (check_only) { synchronize_parser(p); continue; }
+                break;
+            }
+            stmt->as.import_stmt.alias = alias.text;
+        } else if (match_keyword(p, "export")) {
+            Token name = *peek(p);
+            if (!match(p, T_NAME) && !match(p, T_CUSTOM)) {
+                report_error_at(peek(p)->line, peek(p)->column, "expected a name after export");
+                if (check_only) { synchronize_parser(p); continue; }
+                break;
+            }
+            stmt = new_stmt(S_EXPORT, start.line, start.column);
+            stmt->as.export_name = name.text;
         } else if (match(p, T_LIBINC)) {
             stmt = new_stmt(S_INCLUDE, start.line, start.column);
             stmt->as.expression = parse_expression(p, 1);
@@ -627,6 +729,10 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
         }
     }
     return head;
+}
+
+static Stmt *parse_block(Parser *p, bool stop_at_else) {
+    return parse_block_mode(p, stop_at_else, false);
 }
 
 static Env *new_env(Env *parent) { Env *env = calloc(1, sizeof(*env)); if (!env) exit(2); env->parent = parent; return env; }
@@ -678,12 +784,15 @@ static void define_value(Env *env, const char *name, Value value) {
 
 static bool is_builtin_name(const char *name) {
     static const char *const names[] = {
+        "list","listget","listset","listpush","listpop","array","arrayget","arrayset","isarray","table","tableget","tableset","tablehas","tablekeys","islist","istable",
         "memread","memwrite","tostring","input","type","tonumber","length",
         "abs","sqrt","floor","ceil","round","pow","min","max","sin","cos",
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
         "upper","lower","contains","startswith","endswith","substring","replace",
         "repeat","reverse","charat","isfinite","isnan","hypot","atan2","radians",
-        "degrees","sum","average","clamp","lerp","timeo"
+        "degrees","sum","average","clamp","lerp","timeo",
+        "readfile","writefile","appendfile","fileexists","raise",
+        "coroutine","resume","iscoroutine","coroutinedone"
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (strcmp(name, names[i]) == 0) return true;
@@ -730,6 +839,9 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
             case S_RETURN:
                 if (s->as.returned.value) analyze_expression(s->as.returned.value, scope);
                 break;
+            case S_YIELD:
+                if (s->as.yielded) analyze_expression(s->as.yielded, scope);
+                break;
             case S_IF:
                 analyze_expression(s->as.conditional.condition, scope);
                 /* Branches execute in the current runtime environment. */
@@ -752,6 +864,28 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 /* Their paths are expressions; imports are not executed by analysis. */
                 analyze_expression(s->as.expression, scope);
                 break;
+            case S_IMPORT:
+                define_value(scope, s->as.import_stmt.alias, nil_value());
+                break;
+            case S_EXPORT:
+                if (scope->parent)
+                    report_error_at(s->line, s->column, "export declarations are only allowed at module scope");
+                else if (!find_value(scope, s->as.export_name)) {
+                    char message[256];
+                    snprintf(message, sizeof(message), "cannot export undefined name '%s'", s->as.export_name);
+                    report_error_at(s->line, s->column, message);
+                }
+                break;
+            case S_TRY: {
+                analyze_statements(s->as.try_stmt.body, scope);
+                if (s->as.try_stmt.handler) {
+                    Env *handler_scope = new_env(scope);
+                    define_value(handler_scope, s->as.try_stmt.name, nil_value());
+                    analyze_statements(s->as.try_stmt.handler, handler_scope);
+                }
+                analyze_statements(s->as.try_stmt.finally_body, scope);
+                break;
+            }
             case S_EMBEDDED_INCLUDE: case S_BREAK:
                 break;
         }
@@ -805,11 +939,18 @@ static void write_value(FILE *out, Value value) {
         case V_BOOL: fputs(value.as.boolean ? "yes" : "no", out); break;
         case V_FUNCTION: fputs("<function>", out); break;
         case V_MEMORY: fprintf(out, "<memory:%zu>", value.as.memory->size); break;
+        case V_LIST: fprintf(out, "<list:%zu>", value.as.collection->count); break;
+        case V_ARRAY: fprintf(out, "<array:%zu>", value.as.collection->count); break;
+        case V_TABLE: fprintf(out, "<table:%zu>", value.as.collection->count); break;
+        case V_COROUTINE: fputs("<coroutine>", out); break;
     }
 }
 
 typedef struct { bool returned, broke; Value value; } Result;
 static Value evaluate(Expr *expr, Env *env);
+static BytecodeProgram *compile_statement_bytecode(Stmt *statements);
+static Result execute_bytecode(BytecodeProgram *program, Env *env);
+static Value resume_coroutine(Coroutine *coroutine, int line);
 static Result execute(Stmt *stmt, Env *env);
 static Result execute_list(Stmt *stmt, Env *env);
 static bool run_source(const char *source, const char *path, Env *env);
@@ -865,7 +1006,17 @@ static Value call_function(Expr *expr, Env *env) {
     bool builtin = false;
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        builtin = strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0;
+        builtin = strcmp(name, "list") == 0 || strcmp(name, "listget") == 0 ||
+                  strcmp(name, "listset") == 0 || strcmp(name, "listpush") == 0 ||
+                  strcmp(name, "listpop") == 0 || strcmp(name, "array") == 0 ||
+                  strcmp(name, "arrayget") == 0 || strcmp(name, "arrayset") == 0 ||
+                  strcmp(name, "isarray") == 0 || strcmp(name, "table") == 0 ||
+                  strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
+                  strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
+                  strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
+                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0 || strcmp(name, "coroutine") == 0 ||
+                  strcmp(name, "resume") == 0 || strcmp(name, "iscoroutine") == 0 ||
+                  strcmp(name, "coroutinedone") == 0;
     }
     Value callee = builtin ? nil_value() : evaluate(expr->as.call.callee, env);
     Value *args = expr->as.call.count ? calloc(expr->as.call.count, sizeof(Value)) : NULL;
@@ -875,13 +1026,197 @@ static Value call_function(Expr *expr, Env *env) {
         Env *call_env = new_env(function->closure);
         for (size_t i = 0; i < function->param_count; ++i)
             define_value(call_env, function->params[i], i < expr->as.call.count ? args[i] : nil_value());
-        Result result = execute_list(function->body, call_env);
+        if (!function->bytecode) function->bytecode = compile_statement_bytecode(function->body);
+        Result result = execute_bytecode(function->bytecode, call_env);
         free(args);
         return result.returned ? result.value : nil_value();
     }
     if (expr->as.call.callee->kind == E_VARIABLE) {
         const char *name = expr->as.call.callee->as.name;
-        if (strcmp(name, "timeo") == 0) {
+        if (strcmp(name, "coroutine") == 0 && expr->as.call.count >= 1) {
+            if (args[0].kind != V_FUNCTION) {
+                report_error_at(expr->line, expr->column, "coroutine expects a procedure as its first argument");
+            } else {
+                Function *function = args[0].as.function;
+                if (expr->as.call.count - 1 > function->param_count) {
+                    report_error_at(expr->line, expr->column, "too many arguments for coroutine procedure");
+                } else {
+                    Coroutine *coroutine = calloc(1, sizeof(*coroutine));
+                    if (!coroutine) { fputs("out of memory\\n", stderr); exit(2); }
+                    coroutine->function = function;
+                    coroutine->env = new_env(function->closure);
+                    for (size_t i = 0; i < function->param_count; ++i)
+                        define_value(coroutine->env, function->params[i],
+                            i + 1 < expr->as.call.count ? args[i + 1] : nil_value());
+                    coroutine->bytecode = function->bytecode
+                        ? function->bytecode : compile_statement_bytecode(function->body);
+                    Value result = { .kind = V_COROUTINE, .as.coroutine = coroutine };
+                    free(args); return result;
+                }
+            }
+        } else if (strcmp(name, "resume") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_COROUTINE)
+                report_error_at(expr->line, expr->column, "resume expects a coroutine");
+            else {
+                Value result = resume_coroutine(args[0].as.coroutine, expr->line);
+                free(args); return result;
+            }
+        } else if ((strcmp(name, "iscoroutine") == 0 || strcmp(name, "coroutinedone") == 0) &&
+                   expr->as.call.count == 1) {
+            if (strcmp(name, "iscoroutine") == 0) {
+                Value result = { .kind = V_BOOL, .as.boolean = args[0].kind == V_COROUTINE };
+                free(args); return result;
+            }
+            if (args[0].kind != V_COROUTINE)
+                report_error_at(expr->line, expr->column, "coroutinedone expects a coroutine");
+            else {
+                Value result = { .kind = V_BOOL, .as.boolean = args[0].as.coroutine->done };
+                free(args); return result;
+            }
+        } else if (strcmp(name, "raise") == 0 && expr->as.call.count == 1) {
+            pending_exception = args[0];
+            exception_pending = true;
+            free(args); return nil_value();
+        } else if (strcmp(name, "list") == 0) {
+            Collection *c = calloc(1, sizeof(*c));
+            if (!c) { fputs("out of memory\\n", stderr); exit(2); }
+            c->count = c->capacity = expr->as.call.count;
+            if (c->count) {
+                c->items = calloc(c->count, sizeof(Value));
+                if (!c->items) { free(c); fputs("out of memory\\n", stderr); exit(2); }
+                for (size_t i = 0; i < c->count; ++i) c->items[i] = args[i];
+            }
+            Value result = { .kind = V_LIST, .as.collection = c };
+            free(args); return result;
+        } else if (strcmp(name, "array") == 0 && (expr->as.call.count == 1 || expr->as.call.count == 2)) {
+            double size;
+            if (!number_value(args[0], &size, expr->line)) { free(args); return nil_value(); }
+            if (floor(size) != size || size < 0 || size > 1000000)
+                report_error_at(expr->line, expr->column, "array size must be a whole number from 0 to 1000000");
+            else {
+                Collection *c = calloc(1, sizeof(*c));
+                if (!c) { fputs("out of memory\\n", stderr); exit(2); }
+                c->count = c->capacity = (size_t)size;
+                c->items = calloc(c->count ? c->count : 1, sizeof(Value));
+                if (!c->items) { free(c); fputs("out of memory\\n", stderr); exit(2); }
+                for (size_t i = 0; i < c->count; ++i) c->items[i] = expr->as.call.count == 2 ? args[1] : nil_value();
+                Value result = { .kind = V_ARRAY, .as.collection = c };
+                free(args); return result;
+            }
+        } else if ((strcmp(name, "isarray") == 0) && expr->as.call.count == 1) {
+            Value result = { .kind = V_BOOL, .as.boolean = args[0].kind == V_ARRAY };
+            free(args); return result;
+        } else if ((strcmp(name, "arrayget") == 0) && expr->as.call.count == 2) {
+            double index;
+            if (args[0].kind != V_ARRAY || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "arrayget expects (array, integer index)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "array index out of bounds");
+            else { Value result = args[0].as.collection->items[(size_t)index]; free(args); return result; }
+        } else if ((strcmp(name, "arrayset") == 0) && expr->as.call.count == 3) {
+            double index;
+            if (args[0].kind != V_ARRAY || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "arrayset expects (array, integer index, value)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "array index out of bounds");
+            else { args[0].as.collection->items[(size_t)index] = args[2]; free(args); return nil_value(); }
+        } else if (strcmp(name, "table") == 0 && expr->as.call.count == 0) {
+            Collection *c = calloc(1, sizeof(*c));
+            if (!c) { fputs("out of memory\\n", stderr); exit(2); }
+            c->table = true;
+            Value result = { .kind = V_TABLE, .as.collection = c };
+            free(args); return result;
+        } else if ((strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0) && expr->as.call.count == 1) {
+            Value result = { .kind = V_BOOL, .as.boolean =
+                strcmp(name, "islist") == 0 ? args[0].kind == V_LIST : args[0].kind == V_TABLE };
+            free(args); return result;
+        } else if (strcmp(name, "listget") == 0 && expr->as.call.count == 2) {
+            double index;
+            if (args[0].kind != V_LIST || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "listget expects (list, integer index)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "list index out of bounds");
+            else { Value result = args[0].as.collection->items[(size_t)index]; free(args); return result; }
+        } else if (strcmp(name, "listset") == 0 && expr->as.call.count == 3) {
+            double index;
+            if (args[0].kind != V_LIST || !number_value(args[1], &index, expr->line))
+                report_error_at(expr->line, expr->column, "listset expects (list, integer index, value)");
+            else if (floor(index) != index || index < 0 || index >= (double)args[0].as.collection->count)
+                report_error_at(expr->line, expr->column, "list index out of bounds");
+            else { args[0].as.collection->items[(size_t)index] = args[2]; free(args); return nil_value(); }
+        } else if (strcmp(name, "listpush") == 0 && expr->as.call.count == 2) {
+            if (args[0].kind != V_LIST) report_error_at(expr->line, expr->column, "listpush expects (list, value)");
+            else {
+                Collection *c = args[0].as.collection;
+                if (c->count == c->capacity) {
+                    size_t cap = c->capacity ? c->capacity * 2 : 8;
+                    Value *grown = realloc(c->items, cap * sizeof(Value));
+                    if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+                    c->items = grown; c->capacity = cap;
+                }
+                c->items[c->count++] = args[1];
+                Value result = { .kind = V_NUMBER, .as.number = (double)c->count };
+                free(args); return result;
+            }
+        } else if (strcmp(name, "listpop") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_LIST) report_error_at(expr->line, expr->column, "listpop expects a list");
+            else {
+                Collection *c = args[0].as.collection;
+                if (!c->count) report_error_at(expr->line, expr->column, "cannot pop an empty list");
+                else { Value result = c->items[--c->count]; free(args); return result; }
+            }
+        } else if ((strcmp(name, "tableget") == 0 || strcmp(name, "tablehas") == 0) && expr->as.call.count == 2) {
+            if (args[0].kind != V_TABLE || args[1].kind != V_STRING)
+                report_error_at(expr->line, expr->column, "tableget/tablehas expect (table, string key)");
+            else {
+                Collection *c = args[0].as.collection;
+                size_t i = 0;
+                while (i < c->count && strcmp(c->keys[i], args[1].as.string) != 0) ++i;
+                if (strcmp(name, "tablehas") == 0) {
+                    Value result = { .kind = V_BOOL, .as.boolean = i < c->count };
+                    free(args); return result;
+                }
+                Value result = i < c->count ? c->items[i] : nil_value();
+                free(args); return result;
+            }
+        } else if (strcmp(name, "tableset") == 0 && expr->as.call.count == 3) {
+            if (args[0].kind != V_TABLE || args[1].kind != V_STRING)
+                report_error_at(expr->line, expr->column, "tableset expects (table, string key, value)");
+            else {
+                Collection *c = args[0].as.collection;
+                size_t i = 0;
+                while (i < c->count && strcmp(c->keys[i], args[1].as.string) != 0) ++i;
+                if (i == c->count) {
+                    if (c->count == c->capacity) {
+                        size_t cap = c->capacity ? c->capacity * 2 : 8;
+                        char **keys = realloc(c->keys, cap * sizeof(char *));
+                        if (!keys) { fputs("out of memory\\n", stderr); exit(2); }
+                        c->keys = keys;
+                        Value *items = realloc(c->items, cap * sizeof(Value));
+                        if (!items) { fputs("out of memory\\n", stderr); exit(2); }
+                        c->items = items; c->capacity = cap;
+                    }
+                    c->keys[i] = copy_range(args[1].as.string, strlen(args[1].as.string));
+                    ++c->count;
+                }
+                c->items[i] = args[2];
+                free(args); return nil_value();
+            }
+        } else if (strcmp(name, "tablekeys") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_TABLE) report_error_at(expr->line, expr->column, "tablekeys expects a table");
+            else {
+                Collection *source = args[0].as.collection;
+                Collection *keys = calloc(1, sizeof(*keys));
+                if (!keys) { fputs("out of memory\\n", stderr); exit(2); }
+                keys->count = keys->capacity = source->count;
+                keys->items = calloc(keys->count ? keys->count : 1, sizeof(Value));
+                if (!keys->items) { free(keys); fputs("out of memory\\n", stderr); exit(2); }
+                for (size_t i = 0; i < keys->count; ++i)
+                    keys->items[i] = (Value){ .kind = V_STRING, .as.string = copy_range(source->keys[i], strlen(source->keys[i])) };
+                Value result = { .kind = V_LIST, .as.collection = keys };
+                free(args); return result;
+            }
+        } else if (strcmp(name, "timeo") == 0) {
             double seconds = 0.0;
             if (expr->as.call.count != 1) {
                 report_error_at(expr->line, expr->column, "timeo expects exactly one duration in seconds");
@@ -1090,13 +1425,20 @@ static Value call_function(Expr *expr, Env *env) {
                 case V_BOOL: type_name = "boolean"; break;
                 case V_FUNCTION: type_name = "function"; break;
                 case V_MEMORY: type_name = "memory"; break;
+                case V_LIST: type_name = "list"; break;
+                case V_ARRAY: type_name = "array"; break;
+                case V_TABLE: type_name = "table"; break;
+                case V_COROUTINE: type_name = "coroutine"; break;
             }
             Value result = { .kind = V_STRING, .as.string = copy_range(type_name, strlen(type_name)) };
             free(args); return result;
         } else if (strcmp(name, "length") == 0 && expr->as.call.count == 1) {
-            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "length expects a string");
+            if (args[0].kind != V_STRING && args[0].kind != V_LIST && args[0].kind != V_ARRAY && args[0].kind != V_TABLE)
+                report_error_at(expr->line, expr->column, "length expects a string, list, or table");
             else {
-                Value result = { .kind = V_NUMBER, .as.number = (double)strlen(args[0].as.string) };
+                double count = args[0].kind == V_STRING ? (double)strlen(args[0].as.string) :
+                               (double)args[0].as.collection->count;
+                Value result = { .kind = V_NUMBER, .as.number = count };
                 free(args); return result;
             }
         } else if (strcmp(name, "tonumber") == 0 && expr->as.call.count == 1) {
@@ -1171,6 +1513,55 @@ static Value call_function(Expr *expr, Env *env) {
                 memory_write(args[0].as.memory, (size_t)index, (unsigned char)byte);
                 free(args); return nil_value();
             }
+        } else if (strcmp(name, "fileexists") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "fileexists expects one path string");
+            else {
+                FILE *file = fopen(args[0].as.string, "rb");
+                bool exists = file != NULL;
+                if (file) fclose(file);
+                Value result = { .kind = V_BOOL, .as.boolean = exists };
+                free(args); return result;
+            }
+        } else if ((strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0) && expr->as.call.count == 2) {
+            if (args[0].kind != V_STRING || args[1].kind != V_STRING) {
+                report_error_at(expr->line, expr->column, "writefile/appendfile expect a path string and a content string");
+            } else {
+                FILE *file = fopen(args[0].as.string, strcmp(name, "writefile") == 0 ? "wb" : "ab");
+                if (!file) report_error_at(expr->line, expr->column, "could not open file for writing");
+                else {
+                    size_t length = strlen(args[1].as.string);
+                    bool ok = fwrite(args[1].as.string, 1, length, file) == length;
+                    if (fclose(file) != 0) ok = false;
+                    if (!ok) report_error_at(expr->line, expr->column, "failed while writing file");
+                    else { free(args); return nil_value(); }
+                }
+            }
+        } else if (strcmp(name, "readfile") == 0 && expr->as.call.count == 1) {
+            if (args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "readfile expects one path string");
+            else {
+                FILE *file = fopen(args[0].as.string, "rb");
+                if (!file) report_error_at(expr->line, expr->column, "could not open file for reading");
+                else if (fseek(file, 0, SEEK_END) != 0) {
+                    fclose(file); report_error_at(expr->line, expr->column, "could not determine file size");
+                } else {
+                    long size = ftell(file);
+                    if (size < 0 || size > 16777216 || fseek(file, 0, SEEK_SET) != 0) {
+                        fclose(file); report_error_at(expr->line, expr->column, "file is too large or could not be read");
+                    } else {
+                        char *contents = malloc((size_t)size + 1);
+                        if (!contents) { fclose(file); fputs("out of memory\n", stderr); exit(2); }
+                        size_t got = fread(contents, 1, (size_t)size, file);
+                        bool ok = got == (size_t)size && !ferror(file);
+                        fclose(file);
+                        if (!ok) { free(contents); report_error_at(expr->line, expr->column, "failed while reading file"); }
+                        else {
+                            contents[size] = '\0';
+                            Value result = { .kind = V_STRING, .as.string = contents };
+                            free(args); return result;
+                        }
+                    }
+                }
+            }
         } else if (strcmp(name, "tostring") == 0 && expr->as.call.count == 1) {
             char buffer[128];
             if (args[0].kind == V_STRING) { Value result = args[0]; free(args); return result; }
@@ -1222,6 +1613,10 @@ static Value interpolate_string(const char *source, Env *env, int line) {
                     case V_NIL: insert = "void"; break;
                     case V_FUNCTION: insert = "<function>"; break;
                     case V_MEMORY: snprintf(number, sizeof(number), "<memory:%zu>", value->as.memory->size); break;
+                    case V_LIST: snprintf(number, sizeof(number), "<list:%zu>", value->as.collection->count); break;
+                    case V_ARRAY: snprintf(number, sizeof(number), "<array:%zu>", value->as.collection->count); break;
+                    case V_TABLE: snprintf(number, sizeof(number), "<table:%zu>", value->as.collection->count); break;
+                    case V_COROUTINE: insert = "<coroutine>"; break;
                 }
                 size_t part = strlen(insert);
                 while (length + part + 1 > capacity) {
@@ -1249,66 +1644,50 @@ static Value interpolate_string(const char *source, Env *env, int line) {
     return (Value){ .kind = V_STRING, .as.string = result };
 }
 
-static Value evaluate(Expr *expr, Env *env) {
-    if (!expr || failed) return nil_value();
-    if (expr->kind == E_VALUE) {
-        if (expr->as.value.kind == V_STRING)
-            return interpolate_string(expr->as.value.as.string, env, expr->line);
-        return expr->as.value;
-    }
-    if (expr->kind == E_VARIABLE) {
-        Value *value = find_value(env, expr->as.name);
-        if (!value) { report_error_at(expr->line, expr->column, "use of an undefined variable"); return nil_value(); }
-        return *value;
-    }
-    if (expr->kind == E_CALL) return call_function(expr, env);
-    if (expr->kind == E_UNARY) {
-        Value right = evaluate(expr->as.unary.right, env);
-        if (strcmp(expr->as.unary.op, "invert") == 0) return (Value){ .kind = V_BOOL, .as.boolean = !truthy(right) };
-        double number; if (!number_value(right, &number, expr->line)) return nil_value();
-        return (Value){ .kind = V_NUMBER, .as.number = -number };
-    }
+static Value apply_binary(Expr *expr, Value left, Value right, Env *env) {
     const char *op = expr->as.binary.op;
     if (strcmp(op, "define=") == 0) {
         if (expr->as.binary.left->kind != E_VARIABLE) {
             report_error_at(expr->line, expr->column, "define = expects a variable name on its left");
             return nil_value();
         }
-        Value expected = evaluate(expr->as.binary.right, env);
-        if (expected.kind != V_BOOL) {
+        if (right.kind != V_BOOL) {
             report_error_at(expr->line, expr->column, "define = expects yes or no on its right");
             return nil_value();
         }
         bool is_declared = find_value(env, expr->as.binary.left->as.name) != NULL;
-        return (Value){ .kind = V_BOOL, .as.boolean = is_declared == expected.as.boolean };
+        return (Value){ .kind = V_BOOL, .as.boolean = is_declared == right.as.boolean };
     }
-    Value left = evaluate(expr->as.binary.left, env);
-    if (strcmp(op, "both") == 0) return truthy(left) ? evaluate(expr->as.binary.right, env) : left;
-    if (strcmp(op, "either") == 0) return truthy(left) ? left : evaluate(expr->as.binary.right, env);
-    Value right = evaluate(expr->as.binary.right, env);
     if (strcmp(op, "==") == 0 || strcmp(op, "~=") == 0) {
         bool equal = left.kind == right.kind;
         if (equal && left.kind == V_NUMBER) equal = left.as.number == right.as.number;
         else if (equal && left.kind == V_STRING) equal = strcmp(left.as.string, right.as.string) == 0;
         else if (equal && left.kind == V_BOOL) equal = left.as.boolean == right.as.boolean;
         else if (equal && left.kind == V_MEMORY) equal = left.as.memory == right.as.memory;
+        else if (equal && (left.kind == V_LIST || left.kind == V_ARRAY || left.kind == V_TABLE))
+            equal = left.as.collection == right.as.collection;
+        else if (equal && left.kind == V_COROUTINE) equal = left.as.coroutine == right.as.coroutine;
         return (Value){ .kind = V_BOOL, .as.boolean = strcmp(op, "==") == 0 ? equal : !equal };
     }
     if (strcmp(op, "..") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
         size_t a_len = strlen(left.as.string), b_len = strlen(right.as.string);
         char *joined = malloc(a_len + b_len + 1);
-        if (!joined) { fputs("out of memory\n", stderr); exit(2); }
+        if (!joined) { fputs("out of memory\\n", stderr); exit(2); }
         memcpy(joined, left.as.string, a_len);
         memcpy(joined + a_len, right.as.string, b_len + 1);
         return (Value){ .kind = V_STRING, .as.string = joined };
     }
     if (strcmp(op, "+") == 0 && left.kind == V_STRING && right.kind == V_STRING) {
         size_t a = strlen(left.as.string), b = strlen(right.as.string);
-        char *joined = malloc(a + b + 1); memcpy(joined, left.as.string, a); memcpy(joined + a, right.as.string, b + 1);
+        char *joined = malloc(a + b + 1);
+        if (!joined) { fputs("out of memory\\n", stderr); exit(2); }
+        memcpy(joined, left.as.string, a);
+        memcpy(joined + a, right.as.string, b + 1);
         return (Value){ .kind = V_STRING, .as.string = joined };
     }
     double a, b;
-    if (!numeric_operand(left, &a, expr->line) || !numeric_operand(right, &b, expr->line)) return nil_value();
+    if (!numeric_operand(left, &a, expr->line) || !numeric_operand(right, &b, expr->line))
+        return nil_value();
     if (strcmp(op, "<") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a < b };
     if (strcmp(op, "<=") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a <= b };
     if (strcmp(op, ">") == 0) return (Value){ .kind = V_BOOL, .as.boolean = a > b };
@@ -1321,21 +1700,139 @@ static Value evaluate(Expr *expr, Env *env) {
         if (!isfinite(result)) { report_error_at(expr->line, expr->column, "exponentiation produced a non-finite result"); return nil_value(); }
         return (Value){ .kind = V_NUMBER, .as.number = result };
     }
-    if (strcmp(op, "/") == 0) {
+    if (strcmp(op, "/") == 0 || strcmp(op, "//") == 0 || strcmp(op, "%") == 0) {
         if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
-        return (Value){ .kind = V_NUMBER, .as.number = a / b };
-    }
-    if (strcmp(op, "//") == 0) {
-        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
-        return (Value){ .kind = V_NUMBER, .as.number = floor(a / b) };
-    }
-    if (strcmp(op, "%") == 0) {
-        if (b == 0) { report_error_at(expr->line, expr->column, "division by zero"); return nil_value(); }
+        if (strcmp(op, "/") == 0) return (Value){ .kind = V_NUMBER, .as.number = a / b };
+        if (strcmp(op, "//") == 0) return (Value){ .kind = V_NUMBER, .as.number = floor(a / b) };
         return (Value){ .kind = V_NUMBER, .as.number = fmod(a, b) };
     }
+    report_error_at(expr->line, expr->column, "unknown bytecode binary operator");
     return nil_value();
 }
 
+static void emit_bytecode(Expr *program, Expr *node, BytecodeOpcode opcode, size_t target) {
+    if (program->bytecode_count == program->bytecode_capacity) {
+        size_t capacity = program->bytecode_capacity ? program->bytecode_capacity * 2 : 8;
+        BytecodeInstruction *grown = realloc(program->bytecode, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        program->bytecode = grown;
+        program->bytecode_capacity = capacity;
+    }
+    program->bytecode[program->bytecode_count++] = (BytecodeInstruction){ opcode, node, NULL, target };
+}
+
+static void compile_expression_into(Expr *program, Expr *node) {
+    if (!node) return;
+    switch (node->kind) {
+        case E_VALUE:
+            emit_bytecode(program, node, BC_PUSH_VALUE, 0);
+            break;
+        case E_VARIABLE:
+            emit_bytecode(program, node, BC_LOAD, 0);
+            break;
+        case E_CALL:
+            emit_bytecode(program, node, BC_CALL, 0);
+            break;
+        case E_UNARY:
+            compile_expression_into(program, node->as.unary.right);
+            emit_bytecode(program, node, BC_UNARY, 0);
+            break;
+        case E_BINARY:
+            if (strcmp(node->as.binary.op, "define=") == 0) {
+                compile_expression_into(program, node->as.binary.right);
+                emit_bytecode(program, node, BC_DEFINE, 0);
+            } else if (strcmp(node->as.binary.op, "both") == 0 ||
+                       strcmp(node->as.binary.op, "either") == 0) {
+                compile_expression_into(program, node->as.binary.left);
+                size_t jump = program->bytecode_count;
+                emit_bytecode(program, node,
+                    strcmp(node->as.binary.op, "both") == 0 ? BC_SHORT_AND : BC_SHORT_OR, 0);
+                compile_expression_into(program, node->as.binary.right);
+                program->bytecode[jump].target = program->bytecode_count;
+            } else {
+                compile_expression_into(program, node->as.binary.left);
+                compile_expression_into(program, node->as.binary.right);
+                emit_bytecode(program, node, BC_BINARY, 0);
+            }
+            break;
+    }
+}
+
+static void compile_expression_bytecode(Expr *expr) {
+    if (!expr || expr->bytecode_ready) return;
+    compile_expression_into(expr, expr);
+    emit_bytecode(expr, expr, BC_HALT, 0);
+    expr->bytecode_ready = true;
+}
+
+static Value evaluate(Expr *expr, Env *env) {
+    if (!expr || failed) return nil_value();
+    compile_expression_bytecode(expr);
+    Value *stack = calloc(expr->bytecode_count + 1, sizeof(Value));
+    if (!stack) { fputs("out of memory\\n", stderr); exit(2); }
+    size_t top = 0, pc = 0;
+    while (pc < expr->bytecode_count && !failed && !exception_pending) {
+        BytecodeInstruction instruction = expr->bytecode[pc++];
+        Expr *node = instruction.expression;
+        switch (instruction.opcode) {
+            case BC_PUSH_VALUE:
+                stack[top++] = node->as.value.kind == V_STRING
+                    ? interpolate_string(node->as.value.as.string, env, node->line)
+                    : node->as.value;
+                break;
+            case BC_LOAD: {
+                Value *value = find_value(env, node->as.name);
+                if (!value) report_error_at(node->line, node->column, "use of an undefined variable");
+                else stack[top++] = *value;
+                break;
+            }
+            case BC_CALL:
+                stack[top++] = call_function(node, env);
+                break;
+            case BC_UNARY: {
+                Value right = top ? stack[--top] : nil_value();
+                if (strcmp(node->as.unary.op, "invert") == 0)
+                    stack[top++] = (Value){ .kind = V_BOOL, .as.boolean = !truthy(right) };
+                else {
+                    double number;
+                    if (number_value(right, &number, node->line))
+                        stack[top++] = (Value){ .kind = V_NUMBER, .as.number = -number };
+                    else stack[top++] = nil_value();
+                }
+                break;
+            }
+            case BC_BINARY: {
+                Value right = top ? stack[--top] : nil_value();
+                Value left = top ? stack[--top] : nil_value();
+                stack[top++] = apply_binary(node, left, right, env);
+                break;
+            }
+            case BC_DEFINE: {
+                Value expected = top ? stack[--top] : nil_value();
+                stack[top++] = apply_binary(node, nil_value(), expected, env);
+                break;
+            }
+            case BC_SHORT_AND:
+                if (!top) stack[top++] = nil_value();
+                if (!truthy(stack[top - 1])) pc = instruction.target;
+                else --top;
+                break;
+            case BC_SHORT_OR:
+                if (!top) stack[top++] = nil_value();
+                if (truthy(stack[top - 1])) pc = instruction.target;
+                else --top;
+                break;
+            case BC_HALT: {
+                Value result = top ? stack[top - 1] : nil_value();
+                free(stack);
+                return result;
+            }
+        }
+    }
+    Value result = top ? stack[top - 1] : nil_value();
+    free(stack);
+    return result;
+}
 static Result execute(Stmt *stmt, Env *env) {
     if (failed) return (Result){0};
     switch (stmt->kind) {
@@ -1374,6 +1871,67 @@ static Result execute(Stmt *stmt, Env *env) {
             Value value = { .kind = V_MEMORY, .as.memory = memory };
             Value *slot = find_value(env, stmt->as.memory.name);
             if (slot) *slot = value; else define_value(env, stmt->as.memory.name, value);
+            break;
+        }
+        case S_IMPORT: {
+            size_t path_length = strlen(stmt->as.import_stmt.path);
+            if (path_length <= 5 || strcmp(stmt->as.import_stmt.path + path_length - 5, ".ysrc") != 0) {
+                report_error_at(stmt->line, stmt->column, "import expects a .ysrc module path");
+                break;
+            }
+            char *module_source = read_entire_file(stmt->as.import_stmt.path, NULL);
+            if (!module_source) { failed = true; break; }
+            Env *module_env = new_env(NULL);
+            bool loaded = run_source(module_source, stmt->as.import_stmt.path, module_env);
+            free(module_source);
+            if (!loaded || failed || exception_pending) break;
+            Collection *exports = calloc(1, sizeof(*exports));
+            if (!exports) { fputs("out of memory\\n", stderr); exit(2); }
+            exports->table = true;
+            exports->count = exports->capacity = module_env->export_count;
+            if (exports->count) {
+                exports->keys = calloc(exports->count, sizeof(char *));
+                exports->items = calloc(exports->count, sizeof(Value));
+                if (!exports->keys || !exports->items) { fputs("out of memory\\n", stderr); exit(2); }
+            }
+            for (size_t i = 0; i < exports->count; ++i) {
+                exports->keys[i] = copy_range(module_env->exports[i], strlen(module_env->exports[i]));
+                Value *exported = find_value(module_env, module_env->exports[i]);
+                if (!exported) {
+                    report_error_at(stmt->line, stmt->column, "module export disappeared during loading");
+                    break;
+                }
+                exports->items[i] = *exported;
+            }
+            if (!failed) {
+                Value module = { .kind = V_TABLE, .as.collection = exports };
+                define_value(env, stmt->as.import_stmt.alias, module);
+            }
+            break;
+        }
+        case S_EXPORT: {
+            if (env->parent) {
+                report_error_at(stmt->line, stmt->column, "export declarations are only allowed at module scope");
+                break;
+            }
+            if (!find_value(env, stmt->as.export_name)) {
+                char message[256];
+                snprintf(message, sizeof(message), "cannot export undefined name '%s'", stmt->as.export_name);
+                report_error_at(stmt->line, stmt->column, message);
+                break;
+            }
+            bool already_exported = false;
+            for (size_t i = 0; i < env->export_count; ++i)
+                if (strcmp(env->exports[i], stmt->as.export_name) == 0) already_exported = true;
+            if (!already_exported) {
+                if (env->export_count == env->export_capacity) {
+                    size_t cap = env->export_capacity ? env->export_capacity * 2 : 8;
+                    char **grown = realloc(env->exports, cap * sizeof(char *));
+                    if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+                    env->exports = grown; env->export_capacity = cap;
+                }
+                env->exports[env->export_count++] = stmt->as.export_name;
+            }
             break;
         }
         case S_INCLUDE: {
@@ -1428,15 +1986,43 @@ static Result execute(Stmt *stmt, Env *env) {
             Function *function = calloc(1, sizeof(*function));
             function->name = stmt->as.function.name; function->params = stmt->as.function.params;
             function->param_count = stmt->as.function.count; function->body = stmt->as.function.body; function->closure = env;
+            function->bytecode = compile_statement_bytecode(function->body);
             Value value = { .kind = V_FUNCTION, .as.function = function };
             define_value(env, function->name, value); break;
         }
         case S_RETURN: return (Result){ .returned = true, .value = stmt->as.returned.value ? evaluate(stmt->as.returned.value, env) : nil_value() };
         case S_BREAK: return (Result){ .broke = true };
+        case S_YIELD:
+            report_error_at(stmt->line, stmt->column, "yield may only be executed inside a coroutine");
+            break;
+        case S_TRY: {
+            Result prior = execute_list(stmt->as.try_stmt.body, env);
+            if (exception_pending && stmt->as.try_stmt.handler) {
+                Value caught = pending_exception;
+                exception_pending = false;
+                Env *handler_env = new_env(env);
+                define_value(handler_env, stmt->as.try_stmt.name, caught);
+                prior = execute_list(stmt->as.try_stmt.handler, handler_env);
+            }
+            if (stmt->as.try_stmt.finally_body) {
+                bool had_exception = exception_pending;
+                Value saved_exception = pending_exception;
+                exception_pending = false;
+                Result final_result = execute_list(stmt->as.try_stmt.finally_body, env);
+                if (exception_pending) {
+                    /* An exception raised by ensure supersedes the pending one. */
+                } else if (had_exception) {
+                    exception_pending = true;
+                    pending_exception = saved_exception;
+                }
+                if (final_result.returned || final_result.broke) prior = final_result;
+            }
+            return prior;
+        }
         case S_IF: return execute_list(truthy(evaluate(stmt->as.conditional.condition, env)) ? stmt->as.conditional.yes : stmt->as.conditional.no, env);
         case S_WHILE: {
             size_t iterations = 0;
-            while (truthy(evaluate(stmt->as.loop.condition, env)) && !failed) {
+            while (truthy(evaluate(stmt->as.loop.condition, env)) && !failed && !exception_pending) {
                 if (++iterations > 1000000) { report_error_at(stmt->line, stmt->column, "loop iteration limit exceeded"); break; }
                 Result result = execute_list(stmt->as.loop.body, env);
                 if (result.returned) return result;
@@ -1450,7 +2036,7 @@ static Result execute(Stmt *stmt, Env *env) {
                 if (initialized.returned) return initialized;
             }
             size_t iterations = 0;
-            while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed) {
+            while (truthy(evaluate(stmt->as.for_loop.condition, env)) && !failed && !exception_pending) {
                 if (++iterations > 1000000) {
                     report_error_at(stmt->line, stmt->column, "lpdo iteration limit exceeded");
                     break;
@@ -1467,20 +2053,347 @@ static Result execute(Stmt *stmt, Env *env) {
 }
 
 static Result execute_list(Stmt *stmt, Env *env) {
-    for (; stmt && !failed; stmt = stmt->next) {
+    for (; stmt && !failed && !exception_pending; stmt = stmt->next) {
         Result result = execute(stmt, env);
         if (result.returned || result.broke) return result;
     }
     return (Result){0};
 }
 
-static unsigned source_depth;
+typedef struct { size_t *breaks; size_t count, capacity; } BytecodeLoop;
+
+static void bytecode_emit(BytecodeProgram *program, BytecodeOpcode opcode,
+                          Expr *expression, Stmt *statement, size_t target) {
+    if (program->count == program->capacity) {
+        size_t capacity = program->capacity ? program->capacity * 2 : 32;
+        BytecodeInstruction *grown = realloc(program->instructions, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        program->instructions = grown;
+        program->capacity = capacity;
+    }
+    program->instructions[program->count++] =
+        (BytecodeInstruction){ opcode, expression, statement, target };
+}
+
+static void bytecode_add_break(BytecodeLoop *loop, size_t pc) {
+    if (loop->count == loop->capacity) {
+        size_t capacity = loop->capacity ? loop->capacity * 2 : 4;
+        size_t *grown = realloc(loop->breaks, capacity * sizeof(*grown));
+        if (!grown) { fputs("out of memory\\n", stderr); exit(2); }
+        loop->breaks = grown;
+        loop->capacity = capacity;
+    }
+    loop->breaks[loop->count++] = pc;
+}
+
+static void bytecode_patch_breaks(BytecodeProgram *program, BytecodeLoop *loop) {
+    for (size_t i = 0; i < loop->count; ++i)
+        program->instructions[loop->breaks[i]].target = program->count;
+    free(loop->breaks);
+}
+
+static void compile_statement_list(BytecodeProgram *program, Stmt *stmt, BytecodeLoop *loop);
+
+static void compile_statement(BytecodeProgram *program, Stmt *stmt, BytecodeLoop *loop) {
+    switch (stmt->kind) {
+        case S_IF: {
+            size_t branch = program->count;
+            bytecode_emit(program, BC_JUMP_IF_FALSE, stmt->as.conditional.condition, NULL, 0);
+            compile_statement_list(program, stmt->as.conditional.yes, loop);
+            if (stmt->as.conditional.no) {
+                size_t skip = program->count;
+                bytecode_emit(program, BC_JUMP, NULL, NULL, 0);
+                program->instructions[branch].target = program->count;
+                compile_statement_list(program, stmt->as.conditional.no, loop);
+                program->instructions[skip].target = program->count;
+            } else {
+                program->instructions[branch].target = program->count;
+            }
+            break;
+        }
+        case S_WHILE: {
+            size_t start = program->count;
+            size_t branch = program->count;
+            bytecode_emit(program, BC_JUMP_IF_FALSE, stmt->as.loop.condition, NULL, 0);
+            BytecodeLoop nested = {0};
+            compile_statement_list(program, stmt->as.loop.body, &nested);
+            bytecode_emit(program, BC_JUMP, NULL, NULL, start);
+            program->instructions[branch].target = program->count;
+            bytecode_patch_breaks(program, &nested);
+            break;
+        }
+        case S_LPDO: {
+            if (stmt->as.for_loop.initializer)
+                bytecode_emit(program, BC_EXEC_STMT, NULL, stmt->as.for_loop.initializer, 0);
+            size_t start = program->count;
+            size_t branch = program->count;
+            bytecode_emit(program, BC_JUMP_IF_FALSE, stmt->as.for_loop.condition, NULL, 0);
+            BytecodeLoop nested = {0};
+            compile_statement_list(program, stmt->as.for_loop.body, &nested);
+            if (stmt->as.for_loop.update)
+                bytecode_emit(program, BC_EXEC_STMT, NULL, stmt->as.for_loop.update, 0);
+            bytecode_emit(program, BC_JUMP, NULL, NULL, start);
+            program->instructions[branch].target = program->count;
+            bytecode_patch_breaks(program, &nested);
+            break;
+        }
+        case S_BREAK:
+            if (loop) {
+                bytecode_add_break(loop, program->count);
+                bytecode_emit(program, BC_JUMP, NULL, NULL, 0);
+            } else {
+                bytecode_emit(program, BC_EXEC_STMT, NULL, stmt, 0);
+            }
+            break;
+        case S_RETURN:
+            bytecode_emit(program, BC_RETURN, stmt->as.returned.value, stmt, 0);
+            break;
+        case S_YIELD:
+            bytecode_emit(program, BC_YIELD, stmt->as.yielded, stmt, 0);
+            break;
+        default:
+            bytecode_emit(program, BC_EXEC_STMT, NULL, stmt, 0);
+            break;
+    }
+}
+
+static void compile_statement_list(BytecodeProgram *program, Stmt *stmt, BytecodeLoop *loop) {
+    for (; stmt; stmt = stmt->next) compile_statement(program, stmt, loop);
+}
+
+static BytecodeProgram *compile_statement_bytecode(Stmt *statements) {
+    BytecodeProgram *program = calloc(1, sizeof(*program));
+    if (!program) { fputs("out of memory\\n", stderr); exit(2); }
+    compile_statement_list(program, statements, NULL);
+    return program;
+}
+
+static Result execute_bytecode(BytecodeProgram *program, Env *env) {
+    if (!program) return (Result){0};
+    size_t pc = 0, iterations = 0;
+    while (pc < program->count && !failed && !exception_pending) {
+        if (++iterations > 10000000) {
+            report_error(1, "bytecode instruction limit exceeded");
+            break;
+        }
+        BytecodeInstruction *instruction = &program->instructions[pc++];
+        switch (instruction->opcode) {
+            case BC_EXEC_STMT: {
+                Result result = execute(instruction->statement, env);
+                if (result.returned || result.broke) return result;
+                break;
+            }
+            case BC_JUMP:
+                pc = instruction->target;
+                break;
+            case BC_JUMP_IF_FALSE:
+                if (!truthy(evaluate(instruction->expression, env)))
+                    pc = instruction->target;
+                break;
+            case BC_RETURN:
+                return (Result){ .returned = true,
+                    .value = instruction->expression ? evaluate(instruction->expression, env) : nil_value() };
+            case BC_YIELD:
+                report_error_at(instruction->statement->line, instruction->statement->column,
+                    "yield may only be executed inside a coroutine");
+                return (Result){0};
+            default:
+                report_error(1, "invalid opcode in statement bytecode");
+                return (Result){0};
+        }
+    }
+    return (Result){0};
+}
+
+static void collect_expression_ids(Expr *expr, Expr **map, size_t capacity) {
+    if (!expr || expr->id >= capacity || map[expr->id]) return;
+    map[expr->id] = expr;
+    switch (expr->kind) {
+        case E_UNARY: collect_expression_ids(expr->as.unary.right, map, capacity); break;
+        case E_BINARY:
+            collect_expression_ids(expr->as.binary.left, map, capacity);
+            collect_expression_ids(expr->as.binary.right, map, capacity);
+            break;
+        case E_CALL:
+            collect_expression_ids(expr->as.call.callee, map, capacity);
+            for (size_t i = 0; i < expr->as.call.count; ++i)
+                collect_expression_ids(expr->as.call.args[i], map, capacity);
+            break;
+        default: break;
+    }
+}
+
+static void collect_statement_ids(Stmt *stmt, Stmt **statements, size_t statement_capacity,
+                                 Expr **expressions, size_t expression_capacity) {
+    for (; stmt; stmt = stmt->next) {
+        if (stmt->id < statement_capacity) statements[stmt->id] = stmt;
+        switch (stmt->kind) {
+            case S_LOCAL: case S_ASSIGN:
+                collect_expression_ids(stmt->as.variable.value, expressions, expression_capacity);
+                break;
+            case S_EXPR: case S_OUTPUT: case S_ERROR_OUTPUT:
+            case S_INCLUDE: case S_ADEQUIT:
+                collect_expression_ids(stmt->as.expression, expressions, expression_capacity);
+                break;
+            case S_MEMORY:
+                collect_expression_ids(stmt->as.memory.size, expressions, expression_capacity);
+                break;
+            case S_FUNCTION:
+                collect_statement_ids(stmt->as.function.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_RETURN:
+                collect_expression_ids(stmt->as.returned.value, expressions, expression_capacity);
+                break;
+            case S_IF:
+                collect_expression_ids(stmt->as.conditional.condition, expressions, expression_capacity);
+                collect_statement_ids(stmt->as.conditional.yes, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.conditional.no, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_WHILE:
+                collect_expression_ids(stmt->as.loop.condition, expressions, expression_capacity);
+                collect_statement_ids(stmt->as.loop.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_LPDO:
+                collect_statement_ids(stmt->as.for_loop.initializer, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_expression_ids(stmt->as.for_loop.condition, expressions, expression_capacity);
+                collect_statement_ids(stmt->as.for_loop.update, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.for_loop.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_TRY:
+                collect_statement_ids(stmt->as.try_stmt.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.try_stmt.handler, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                collect_statement_ids(stmt->as.try_stmt.finally_body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_YIELD:
+                collect_expression_ids(stmt->as.yielded, expressions, expression_capacity);
+                break;
+            default: break;
+        }
+    }
+}
+
+static bool write_u32_le(FILE *file, uint32_t value) {
+    unsigned char bytes[4] = {
+        (unsigned char)value, (unsigned char)(value >> 8),
+        (unsigned char)(value >> 16), (unsigned char)(value >> 24)
+    };
+    return fwrite(bytes, 1, sizeof(bytes), file) == sizeof(bytes);
+}
+
+static bool write_u64_le(FILE *file, uint64_t value) {
+    unsigned char bytes[8];
+    for (unsigned i = 0; i < 8; ++i) bytes[i] = (unsigned char)(value >> (i * 8));
+    return fwrite(bytes, 1, sizeof(bytes), file) == sizeof(bytes);
+}
+
+static bool read_u32_le(FILE *file, uint32_t *value) {
+    unsigned char b[4];
+    if (fread(b, 1, sizeof(b), file) != sizeof(b)) return false;
+    *value = (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+             ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+    return true;
+}
+
+static bool read_u64_le(FILE *file, uint64_t *value) {
+    unsigned char b[8];
+    if (fread(b, 1, sizeof(b), file) != sizeof(b)) return false;
+    *value = 0;
+    for (unsigned i = 0; i < 8; ++i) *value |= (uint64_t)b[i] << (i * 8);
+    return true;
+}
+
+static bool write_bytecode_file(const char *path, const char *source, BytecodeProgram *program) {
+    FILE *file = fopen(path, "wb");
+    if (!file) { fprintf(stderr, "%s: error: %s\\n", path, strerror(errno)); return false; }
+    size_t source_length = strlen(source);
+    bool ok = fwrite("YBC1", 1, 4, file) == 4 &&
+              write_u64_le(file, (uint64_t)source_length) &&
+              write_u64_le(file, (uint64_t)program->count) &&
+              fwrite(source, 1, source_length, file) == source_length;
+    for (size_t i = 0; i < program->count && ok; ++i) {
+        BytecodeInstruction *instruction = &program->instructions[i];
+        uint32_t expr_id = instruction->expression ? instruction->expression->id : 0;
+        uint32_t stmt_id = instruction->statement ? instruction->statement->id : 0;
+        unsigned char opcode = (unsigned char)instruction->opcode;
+        ok = fwrite(&opcode, 1, 1, file) == 1 &&
+             write_u32_le(file, expr_id) && write_u32_le(file, stmt_id) &&
+             write_u64_le(file, (uint64_t)instruction->target);
+    }
+    if (fclose(file)) ok = false;
+    if (!ok) fprintf(stderr, "%s: error: failed to write bytecode file\\n", path);
+    return ok;
+}
+
+static Value resume_coroutine(Coroutine *coroutine, int line) {
+    if (!coroutine || coroutine->done) return nil_value();
+    while (coroutine->bytecode && coroutine->pc < coroutine->bytecode->count &&
+           !failed && !exception_pending) {
+        if (++coroutine->instructions_executed > 10000000) {
+            report_error(line, "coroutine instruction limit exceeded");
+            break;
+        }
+        BytecodeInstruction *instruction = &coroutine->bytecode->instructions[coroutine->pc++];
+        switch (instruction->opcode) {
+            case BC_EXEC_STMT: {
+                Result result = execute(instruction->statement, coroutine->env);
+                if (result.returned) {
+                    coroutine->done = true;
+                    return result.value;
+                }
+                if (result.broke) {
+                    report_error_at(instruction->statement->line, instruction->statement->column,
+                        "escape could not be resolved by the coroutine bytecode compiler");
+                    break;
+                }
+                break;
+            }
+            case BC_JUMP:
+                coroutine->pc = instruction->target;
+                break;
+            case BC_JUMP_IF_FALSE:
+                if (!truthy(evaluate(instruction->expression, coroutine->env)))
+                    coroutine->pc = instruction->target;
+                break;
+            case BC_RETURN: {
+                Value result = instruction->expression
+                    ? evaluate(instruction->expression, coroutine->env) : nil_value();
+                coroutine->done = true;
+                return result;
+            }
+            case BC_YIELD:
+                return instruction->expression
+                    ? evaluate(instruction->expression, coroutine->env) : nil_value();
+            default:
+                report_error(line, "invalid opcode in coroutine bytecode");
+                coroutine->done = true;
+                return nil_value();
+        }
+    }
+    if (failed || exception_pending || !coroutine->bytecode ||
+        coroutine->pc >= coroutine->bytecode->count)
+        coroutine->done = true;
+    return nil_value();
+}
+
+static unsigned source_depth;static unsigned source_depth;
 static bool run_source(const char *source, const char *path, Env *env) {
     if (source_depth >= 64) {
         report_error(1, "source import depth limit exceeded");
         return false;
     }
     ++source_depth;
+    next_expr_id = 0;
+    next_stmt_id = 0;
     const char *old_path = active_path;
     const char *old_source = active_source;
     active_path = path;
@@ -1490,7 +2403,17 @@ static bool run_source(const char *source, const char *path, Env *env) {
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
     if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
     if (check_only && program) analyze_statements(program, env);
-    if (!check_only && !failed) execute_list(program, env);
+    if (!check_only && !failed) {
+        BytecodeProgram *bytecode = compile_statement_bytecode(program);
+        (void)execute_bytecode(bytecode, env);
+    }
+    if (!check_only && source_depth == 1 && exception_pending) {
+        fputs("uncaught exception: ", stderr);
+        write_value(stderr, pending_exception);
+        fputc('\n', stderr);
+        report_error_at(1, 1, "uncaught exception");
+        exception_pending = false;
+    }
     active_path = old_path;
     active_source = old_source;
     --source_depth;
@@ -1501,6 +2424,8 @@ int y_program_run_sources(const char *const *sources, const char *const *paths,
                           size_t count, size_t entry_index) {
     Env *globals = new_env(NULL);
     failed = false;
+    exception_pending = false;
+    pending_exception = nil_value();
     check_only = false;
     source_depth = 0;
     if (!sources || !paths || count == 0 || entry_index >= count) {
@@ -1525,6 +2450,8 @@ int y_program_check_sources(const char *const *sources, const char *const *paths
     }
     Env *globals = new_env(NULL);
     failed = false;
+    exception_pending = false;
+    pending_exception = nil_value();
     check_only = true;
     source_depth = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -1543,14 +2470,158 @@ int y_program_run_source(const char *source, const char *path) {
     return y_program_run_sources(sources, paths, 1, 0);
 }
 
+static bool read_bytecode_record(FILE *file, BytecodeInstruction *instruction,
+                                    Expr **expressions, size_t expression_capacity,
+                                    Stmt **statements, size_t statement_capacity,
+                                    size_t instruction_count) {
+    unsigned char opcode;
+    uint32_t expr_id, stmt_id;
+    uint64_t target;
+    if (fread(&opcode, 1, 1, file) != 1 ||
+        !read_u32_le(file, &expr_id) || !read_u32_le(file, &stmt_id) ||
+        !read_u64_le(file, &target)) return false;
+    if (opcode > BC_YIELD || target > instruction_count) return false;
+    Expr *expr = NULL;
+    Stmt *stmt = NULL;
+    if (expr_id) {
+        if (expr_id >= expression_capacity || !(expr = expressions[expr_id])) return false;
+    }
+    if (stmt_id) {
+        if (stmt_id >= statement_capacity || !(stmt = statements[stmt_id])) return false;
+    }
+    BytecodeOpcode op = (BytecodeOpcode)opcode;
+    if (op != BC_EXEC_STMT && op != BC_JUMP && op != BC_JUMP_IF_FALSE &&
+        op != BC_RETURN && op != BC_YIELD)
+        return false;
+    if ((op == BC_JUMP_IF_FALSE && (!expr || stmt)) ||
+        (op == BC_JUMP && (expr || stmt)) ||
+        (op == BC_EXEC_STMT && (!stmt || expr ||
+            stmt->kind == S_IF || stmt->kind == S_WHILE || stmt->kind == S_LPDO ||
+            stmt->kind == S_BREAK || stmt->kind == S_RETURN || stmt->kind == S_YIELD)) ||
+        (op == BC_RETURN && (!stmt || stmt->kind != S_RETURN)) ||
+        (op == BC_YIELD && (!stmt || stmt->kind != S_YIELD)))
+        return false;
+    instruction->opcode = op;
+    instruction->expression = expr;
+    instruction->statement = stmt;
+    instruction->target = (size_t)target;
+    return true;
+}
+
+static int load_bytecode_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) { fprintf(stderr, "%s: error: %s\n", path, strerror(errno)); return 1; }
+    unsigned char magic[4];
+    uint64_t source_length, instruction_count;
+    if (fread(magic, 1, 4, file) != 4 || memcmp(magic, "YBC1", 4) != 0 ||
+        !read_u64_le(file, &source_length) || !read_u64_le(file, &instruction_count) ||
+        source_length > 64u * 1024u * 1024u || instruction_count > 10000000u) {
+        fclose(file);
+        fprintf(stderr, "%s: error: invalid or unsupported YBC bytecode header\n", path);
+        return 2;
+    }
+    char *source = malloc((size_t)source_length + 1);
+    if (!source) { fclose(file); fputs("out of memory\n", stderr); exit(2); }
+    if (fread(source, 1, (size_t)source_length, file) != source_length) {
+        free(source); fclose(file);
+        fprintf(stderr, "%s: error: truncated YBC source section\n", path);
+        return 2;
+    }
+    if (memchr(source, '\0', (size_t)source_length)) {
+        free(source); fclose(file);
+        fprintf(stderr, "%s: error: YBC source section contains an embedded NUL byte\n", path);
+        return 2;
+    }
+    source[source_length] = '\0';
+    const char *old_path = active_path, *old_source = active_source;
+    active_path = path; active_source = source;
+    failed = false; exception_pending = false; pending_exception = nil_value();
+    check_only = false; next_expr_id = 0; next_stmt_id = 0;
+    Parser parser = { .path = path };
+    tokenize(&parser, source);
+    Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
+    if (!failed && peek(&parser)->kind != T_EOF)
+        report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input in YBC source section");
+    if (!failed) analyze_statements(statements, new_env(NULL));
+    Expr **expressions = calloc((size_t)next_expr_id + 1, sizeof(*expressions));
+    Stmt **statement_map = calloc((size_t)next_stmt_id + 1, sizeof(*statement_map));
+    if (!expressions || !statement_map) { fputs("out of memory\n", stderr); exit(2); }
+    collect_statement_ids(statements, statement_map, (size_t)next_stmt_id + 1,
+                          expressions, (size_t)next_expr_id + 1);
+    BytecodeProgram *program = calloc(1, sizeof(*program));
+    if (!program) { fputs("out of memory\n", stderr); exit(2); }
+    program->count = program->capacity = (size_t)instruction_count;
+    program->instructions = calloc(program->count ? program->count : 1, sizeof(*program->instructions));
+    if (!program->instructions) { fputs("out of memory\n", stderr); exit(2); }
+    bool valid = !failed;
+    for (size_t i = 0; i < program->count && valid; ++i)
+        valid = read_bytecode_record(file, &program->instructions[i], expressions,
+                    (size_t)next_expr_id + 1, statement_map,
+                    (size_t)next_stmt_id + 1, program->count);
+    if (valid && fgetc(file) != EOF) valid = false;
+    if (ferror(file)) valid = false;
+    fclose(file);
+    if (!valid && !failed) {
+        fprintf(stderr, "%s: error: malformed YBC instruction stream\n", path);
+        failed = true;
+    }
+    if (!failed) (void)execute_bytecode(program, new_env(NULL));
+    if (exception_pending && !failed) {
+        fputs("uncaught exception: ", stderr);
+        write_value(stderr, pending_exception);
+        fputc('\n', stderr);
+        report_error_at(1, 1, "uncaught exception");
+        exception_pending = false;
+    }
+    int result = failed ? 1 : 0;
+    free(program->instructions); free(program);
+    free(expressions); free(statement_map); free(source);
+    active_path = old_path; active_source = old_source;
+    return result;
+}
+
+static int compile_bytecode_file(const char *source_path, const char *output_path) {
+    char *source = read_entire_file(source_path, NULL);
+    if (!source) return 1;
+    const char *old_path = active_path, *old_source = active_source;
+    active_path = source_path; active_source = source;
+    failed = false; exception_pending = false; pending_exception = nil_value();
+    check_only = true; next_expr_id = 0; next_stmt_id = 0;
+    Parser parser = { .path = source_path };
+    tokenize(&parser, source);
+    Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
+    if (!failed && peek(&parser)->kind != T_EOF)
+        report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
+    if (!failed) analyze_statements(statements, new_env(NULL));
+    check_only = false;
+    int result = 1;
+    if (!failed) {
+        BytecodeProgram *program = compile_statement_bytecode(statements);
+        result = write_bytecode_file(output_path, source, program) ? 0 : 1;
+        free(program->instructions); free(program);
+    }
+    free(source);
+    active_path = old_path; active_source = old_source;
+    return result;
+}
+
 int y_program_main(int argc, char **argv) {
     Env *globals = new_env(NULL);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        printf("Y_ %s\n", Y_VERSION);
+        printf("Y_ %s\\n", Y_VERSION);
         return 0;
     }
-    if (argc > 2) { fprintf(stderr, "usage: %s [--version | script.ysrc]\n", argv[0]); return 2; }
+    if (argc == 5 && strcmp(argv[1], "--compile-bytecode") == 0 &&
+        strcmp(argv[3], "-o") == 0)
+        return compile_bytecode_file(argv[2], argv[4]);
+    if (argc > 2) {
+        fprintf(stderr, "usage: %s [--version | script.ysrc | program.ybc | --compile-bytecode source.ysrc -o output.ybc]\\n", argv[0]);
+        return 2;
+    }
     if (argc == 2) {
+        size_t path_length = strlen(argv[1]);
+        if (path_length >= 4 && strcmp(argv[1] + path_length - 4, ".ybc") == 0)
+            return load_bytecode_file(argv[1]);
         char *source = read_entire_file(argv[1], NULL);
         if (!source) return 1;
         int result = y_program_run_source(source, argv[1]);
@@ -1558,9 +2629,11 @@ int y_program_main(int argc, char **argv) {
         return result;
     }
     char line[4096];
-    fputs("Y_ interactive mode (Ctrl-D to exit)\n", stdout);
+    fputs("Y_ interactive mode (Ctrl-D to exit)\\n", stdout);
     while (fputs("y_> ", stdout), fflush(stdout), fgets(line, sizeof(line), stdin)) {
         failed = false;
+        exception_pending = false;
+        pending_exception = nil_value();
         if (!run_source(line, "<repl>", globals)) failed = false;
     }
     return 0;

@@ -1,7 +1,7 @@
 CC ?= cc
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic
 
-.PHONY: all clean libraries FORCE test-diagnostics test-timeo test-lpdo install
+.PHONY: all clean libraries FORCE test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format install
 
 LIBRARY_FILES := $(shell find . -type f -name '*.hly' -not -path './.git/*' -not -path './build/*' | LC_ALL=C sort)
 EMBEDDER := build/embed_hly
@@ -37,3 +37,24 @@ test-timeo: ylang gyy
 
 test-lpdo: ylang gyy
 	sh tests/test_lpdo.sh
+
+test-file-io: ylang gyy
+	sh tests/test_file_io.sh
+
+test-collections: ylang gyy
+	sh tests/test_collections.sh
+
+test-exceptions: ylang gyy
+	sh tests/test_exceptions.sh
+
+test-modules: ylang gyy
+	sh tests/test_modules.sh
+
+test-bytecode: ylang gyy
+	sh tests/test_bytecode.sh
+
+test-coroutines: ylang gyy
+	sh tests/test_coroutines.sh
+
+test-bytecode-format: ylang
+	sh tests/test_bytecode_format.sh

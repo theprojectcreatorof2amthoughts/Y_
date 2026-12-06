@@ -24,6 +24,20 @@ jobs:
         run: make test-timeo
       - name: Test lpdo typed loops
         run: make test-lpdo
+      - name: Test text file I/O
+        run: make test-file-io
+      - name: Test lists and tables
+        run: make test-collections
+      - name: Test structured exceptions
+        run: make test-exceptions
+      - name: Test explicit modules
+        run: make test-modules
+      - name: Test bytecode VM
+        run: make test-bytecode
+      - name: Test coroutines
+        run: make test-coroutines
+      - name: Test YBC bytecode format
+        run: make test-bytecode-format
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
