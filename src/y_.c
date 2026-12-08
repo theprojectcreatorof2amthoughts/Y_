@@ -275,7 +275,7 @@ static void tokenize(Parser *parser, const char *source) {
                 while (*cursor && *cursor != '>' && *cursor != '\n') ++cursor;
                 size_t path_length = (size_t)(cursor - path_start);
                 if (*cursor != '>' || path_length <= 4 ||
-                    strcmp(path_start + path_length - 4, ".hly") != 0) {
+                    strncmp(path_start + path_length - 4, ".hly", 4) != 0) {
                     report_error(line, "!#entryuse requires a non-empty .hly entry name inside '<' and '>'");
                     break;
                 }
