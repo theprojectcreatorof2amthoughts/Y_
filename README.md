@@ -24,6 +24,8 @@ gyy examples/modern.ysrc --optimize=2 --warn-all -o modern
 ./modern
 
 make test-diagnostics
+make test-entryuse
+sudo make install
 ```
 
 Run `./ylang` without a file to start the interactive prompt. No third-party libraries are required.
@@ -57,7 +59,7 @@ writescrn >^ memread(!$scratch, 0)
 
 `!#inclib %stdlib/math.hly%` and similar paths import `.hly` Header Library Y files embedded in the executable at build time. `!#libinc "path.hly"` loads and executes an external `.hly` Header Library Y file from disk. Both `!#inclib` and `!#libinc` accept `.hly` libraries: `!#inclib` selects a build-embedded module, while `!#libinc` reads a file at runtime. The old `.yl` extension is no longer supported. `!#adeq "path.yaq"` loads an external Adequit into the current program environment; an Adequit can import `.hly` libraries, calculate values, and define procedures for the `.ysrc` program to use. Adequits execute in the caller's environment, so their procedures and variables are available after the import. Example: `./ylang examples/adequit_demo.ysrc` runs a short program that imports `examples/quicktools.yaq`; that Adequit loads `stdlib/math.hly` and exposes reusable procedures. `.yaq` files are executable Adequits, while `.hly` means Header Library Y.
 
-`!#inptype("prompt")` (also `!#inptype "prompt"`) requires `!#entryuse <ytdio.hly>`, displays the prompt, reads one line from standard input, and returns the entered text as a string; use an empty prompt for input without a prompt. Comments start with `$#` and continue to the end of the line; the earlier `##` form remains accepted for compatibility. Y_ uses `stash` for variables, `define` for procedures, `give` for returned values, `when` / `doit` / `else` / `done` for branches, and `repeatwhile` / `execute` / `done` for loops. Boolean values are `yes` and `no`, the empty value is `void`, and boolean operators are `both`, `either`, and `invert`. `name define = yes` checks whether a variable name is bound, independently of its value.
+`yinclude/ytdio.hly` also provides reusable helpers such as `ytdio_print`, `ytdio_read`, `ytdio_read_nonempty`, and `ytdio_confirm`. `!#inptype("prompt")` (also `!#inptype "prompt"`) requires `!#entryuse <ytdio.hly>`, displays the prompt, reads one line from standard input, and returns the entered text as a string; use an empty prompt for input without a prompt. Comments start with `$#` and continue to the end of the line; the earlier `##` form remains accepted for compatibility. Y_ uses `stash` for variables, `define` for procedures, `give` for returned values, `when` / `doit` / `else` / `done` for branches, and `repeatwhile` / `execute` / `done` for loops. Boolean values are `yes` and `no`, the empty value is `void`, and boolean operators are `both`, `either`, and `invert`. `name define = yes` checks whether a variable name is bound, independently of its value.
 
 ## HTML with Y_
 
@@ -76,6 +78,7 @@ The helpers insert supplied content as raw markup; escape untrusted text before 
 - `src/y_.c` contains the lexer, parser, and interpreter; `src/y_.h` exposes the CLI entry point.
 - `src/memory.c` / `src/memory.h` implement checked byte-buffer operations.
 - `src/file_io.c` / `src/file_io.h` provide source-file loading for scripts and imports.
+- `yinclude/` contains system entry packages installed to `/usr/yinclude` by `make install`.
 - `stdlib/`, `stdint/`, `stdmodel/`, and `stdhtml/` contain reusable `.hly` Header Library Y modules.
 - `stdint/` contains integer libraries that define easier expressions
 - `stdmodel/` contains model libraries for software or code that focuses on models.
