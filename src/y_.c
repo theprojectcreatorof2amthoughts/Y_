@@ -26,7 +26,7 @@ typedef enum {
     T_EOF, T_NAME, T_CUSTOM, T_NUMBER, T_STRING, T_LPAREN, T_RPAREN,
     T_COMMA, T_SEMI, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
     T_ASSIGN, T_EQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_POWER, T_IDIV, T_CONCAT, T_OUTPUT, T_ERROR_OUTPUT,
-    T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT, T_INTEG, T_DECIM
+    T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT, T_ENTRYUSE, T_INPTYPE, T_INTEG, T_DECIM
 } TokenKind;
 
 typedef struct { TokenKind kind; char *text; double number; int line; int column; } Token;
@@ -66,6 +66,7 @@ struct Env {
     char **names; Value *values; unsigned char *number_types;
     size_t count, capacity; Env *parent;
     char **exports; size_t export_count, export_capacity;
+    bool entry_ytdio, entry_ytderr;
 };
 struct Coroutine {
     Function *function;
@@ -94,8 +95,8 @@ struct Expr {
     bool bytecode_ready;
 };
 
-typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
-               S_EMBEDDED_INCLUDE, S_ADEQUIT, S_IMPORT, S_EXPORT,
+typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
+               S_EMBEDDED_INCLUDE, S_ENTRYUSE, S_ADEQUIT, S_IMPORT, S_EXPORT,
                S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD } StmtKind;
 struct Stmt {
     uint32_t id;
@@ -110,6 +111,7 @@ struct Stmt {
         struct { char *path; char *alias; } import_stmt;
         char *export_name;
         char *embedded_library;
+        char *entry_library;
         struct { char *name; char **params; size_t count; Stmt *body; } function;
         struct { Expr *value; } returned;
         struct { Expr *condition; Stmt *yes, *no; } conditional;
@@ -260,13 +262,26 @@ static void tokenize(Parser *parser, const char *source) {
             while (is_name_char(*cursor)) ++cursor;
             size_t directive_length = (size_t)(cursor - start);
             if (directive_length == 7 && strncmp(start, "inptype", 7) == 0) {
+                token.kind = T_INPTYPE;
+                token.text = copy_range(start, directive_length);
+                add_token(parser, token);
+                continue;
+            }
+            if (directive_length == 8 && strncmp(start, "entryuse", 8) == 0) {
                 while (*cursor == ' ' || *cursor == '\t') ++cursor;
-                if (*cursor != '(') {
-                    report_error(line, "expected '(' after !#inptype");
+                if (*cursor != '<') { report_error(line, "expected '<entry.hly>' after !#entryuse"); break; }
+                ++cursor;
+                const char *path_start = cursor;
+                while (*cursor && *cursor != '>' && *cursor != '\n') ++cursor;
+                size_t path_length = (size_t)(cursor - path_start);
+                if (*cursor != '>' || path_length <= 4 ||
+                    strncmp(path_start + path_length - 4, ".hly", 4) != 0) {
+                    report_error(line, "!#entryuse requires a non-empty .hly entry name inside '<' and '>'");
                     break;
                 }
-                token.kind = T_NAME;
-                token.text = copy_range("input", 5);
+                token.kind = T_ENTRYUSE;
+                token.text = copy_range(path_start, path_length);
+                ++cursor;
                 add_token(parser, token);
                 continue;
             }
@@ -302,7 +317,7 @@ static void tokenize(Parser *parser, const char *source) {
                 continue;
             }
             if (directive_length != 6 || strncmp(start, "inclib", 6) != 0) {
-                report_error(line, "unknown directive; expected !#integ, !#decim, !#libinc, !#adeq, or !#inclib");
+                report_error(line, "unknown directive; expected !#integ, !#decim, !#libinc, !#adeq, !#entryuse, or !#inclib");
                 break;
             }
             while (*cursor == ' ' || *cursor == '\t') ++cursor;
@@ -434,6 +449,29 @@ static Stmt *parse_typed_declaration(Parser *p) {
 
 static Expr *parse_primary(Parser *p) {
     Token token = *peek(p);
+    if (match(p, T_INPTYPE)) {
+        Expr *call = new_expr(E_CALL, token.line, token.column);
+        Expr *callee = new_expr(E_VARIABLE, token.line, token.column);
+        callee->as.name = copy_range("input", 5);
+        call->as.call.callee = callee;
+        if (match(p, T_LPAREN)) {
+            if (peek(p)->kind != T_RPAREN)
+                call->as.call.args = realloc(call->as.call.args, sizeof(*call->as.call.args));
+            if (peek(p)->kind != T_RPAREN) {
+                call->as.call.args[0] = parse_expression(p, 1);
+                call->as.call.count = 1;
+            }
+            expect(p, T_RPAREN, "expected ')' after !#inptype prompt");
+        } else {
+            call->as.call.args = malloc(sizeof(*call->as.call.args));
+            if (!call->as.call.args) { fputs("out of memory\n", stderr); exit(2); }
+            call->as.call.args[0] = parse_expression(p, 1);
+            call->as.call.count = 1;
+        }
+        if (call->as.call.count != 1)
+            report_error_at(token.line, token.column, "!#inptype requires one prompt string");
+        return call;
+    }
     if (match(p, T_NUMBER)) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_NUMBER; e->as.value.as.number = token.number; return e; }
     if (match(p, T_STRING)) { Expr *e = new_expr(E_VALUE, token.line, token.column); e->as.value.kind = V_STRING; e->as.value.as.string = token.text; return e; }
     if (match(p, T_CUSTOM) || match(p, T_NAME)) {
@@ -652,9 +690,17 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
         } else if (match_keyword(p, "escape")) {
             stmt = new_stmt(S_BREAK, start.line, start.column);
         } else if (match_keyword(p, "writescrn")) {
-            stmt = new_stmt(S_OUTPUT, start.line, start.column);
+            stmt = new_stmt(S_EXPR, start.line, start.column);
+            Expr *call = new_expr(E_CALL, start.line, start.column);
+            Expr *callee = new_expr(E_VARIABLE, start.line, start.column);
+            callee->as.name = copy_range("writescrn", 9);
+            call->as.call.callee = callee;
             expect(p, T_OUTPUT, "expected >^ after writescrn");
-            stmt->as.expression = parse_expression(p, 1);
+            call->as.call.args = malloc(sizeof(*call->as.call.args));
+            if (!call->as.call.args) { fputs("out of memory\n", stderr); exit(2); }
+            call->as.call.args[0] = parse_expression(p, 1);
+            call->as.call.count = 1;
+            stmt->as.expression = call;
         } else if (match_keyword(p, "errstate")) {
             stmt = new_stmt(S_ERROR_OUTPUT, start.line, start.column);
             expect(p, T_ERROR_OUTPUT, "expected <^ after errstate");
@@ -697,6 +743,9 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
         } else if (match(p, T_EMBEDDED_LIBRARY)) {
             stmt = new_stmt(S_EMBEDDED_INCLUDE, start.line, start.column);
             stmt->as.embedded_library = previous(p)->text;
+        } else if (match(p, T_ENTRYUSE)) {
+            stmt = new_stmt(S_ENTRYUSE, start.line, start.column);
+            stmt->as.entry_library = previous(p)->text;
         } else if (match(p, T_ADEQUIT)) {
             stmt = new_stmt(S_ADEQUIT, start.line, start.column);
             stmt->as.expression = new_expr(E_VALUE, start.line, start.column);
@@ -736,6 +785,28 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
 }
 
 static Env *new_env(Env *parent) { Env *env = calloc(1, sizeof(*env)); if (!env) exit(2); env->parent = parent; return env; }
+
+static bool run_source(const char *source, const char *path, Env *env);
+
+static bool env_has_entry(Env *env, const char *name) {
+    for (Env *scope = env; scope; scope = scope->parent) {
+        if (strcmp(name, "ytdio") == 0 && scope->entry_ytdio) return true;
+        if (strcmp(name, "ytderr") == 0 && scope->entry_ytderr) return true;
+    }
+    return false;
+}
+
+static char *entry_basename(const char *path) {
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+#ifdef _WIN32
+    const char *windows_base = strrchr(base, '\\');
+    if (windows_base) base = windows_base + 1;
+#endif
+    size_t length = strlen(base);
+    if (length <= 4 || strcmp(base + length - 4, ".hly") != 0) return NULL;
+    return copy_range(base, length - 4);
+}
 
 static Value nil_value(void) { return (Value){ .kind = V_NIL }; }
 
@@ -785,7 +856,7 @@ static void define_value(Env *env, const char *name, Value value) {
 static bool is_builtin_name(const char *name) {
     static const char *const names[] = {
         "list","listget","listset","listpush","listpop","array","arrayget","arrayset","isarray","table","tableget","tableset","tablehas","tablekeys","islist","istable",
-        "memread","memwrite","tostring","input","type","tonumber","length",
+        "memread","memwrite","tostring","input","y_console_write","type","tonumber","length",
         "abs","sqrt","floor","ceil","round","pow","min","max","sin","cos",
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
         "upper","lower","contains","startswith","endswith","substring","replace",
@@ -821,7 +892,12 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 if (!find_value(scope, s->as.variable.name))
                     define_value(scope, s->as.variable.name, nil_value());
                 break;
-            case S_EXPR: case S_OUTPUT: case S_ERROR_OUTPUT:
+            case S_EXPR:
+                analyze_expression(s->as.expression, scope);
+                break;
+            case S_ERROR_OUTPUT:
+                if (!env_has_entry(scope, "ytderr"))
+                    report_error_at(s->line, s->column, "errstate requires !#entryuse <ytderr.hly>");
                 analyze_expression(s->as.expression, scope);
                 break;
             case S_MEMORY:
@@ -886,6 +962,23 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 analyze_statements(s->as.try_stmt.finally_body, scope);
                 break;
             }
+            case S_ENTRYUSE: {
+                char *name = entry_basename(s->as.entry_library);
+                const char *entry_source = name ? y_embedded_library(name) : NULL;
+                if (!entry_source) {
+                    char message[256];
+                    snprintf(message, sizeof(message), "unknown embedded entry '%s'", s->as.entry_library);
+                    report_error_at(s->line, s->column, message);
+                } else {
+                    bool already_enabled = env_has_entry(scope, name);
+                    if (strcmp(name, "ytdio") == 0) scope->entry_ytdio = true;
+                    if (strcmp(name, "ytderr") == 0) scope->entry_ytderr = true;
+                    if (!already_enabled)
+                        run_source(entry_source, name, scope);
+                }
+                free(name);
+                break;
+            }
             case S_EMBEDDED_INCLUDE: case S_BREAK:
                 break;
         }
@@ -915,7 +1008,13 @@ static void analyze_expression(Expr *expr, Env *scope) {
         case E_CALL:
             if (expr->as.call.callee && expr->as.call.callee->kind == E_VARIABLE) {
                 const char *name = expr->as.call.callee->as.name;
-                if (!is_builtin_name(name) && !find_value(scope, name)) {
+                if (strcmp(name, "input") == 0 && !env_has_entry(scope, "ytdio"))
+                    report_error_at(expr->line, expr->column, "!#inptype requires !#entryuse <ytdio.hly>");
+                if (strcmp(name, "writescrn") == 0 && !env_has_entry(scope, "ytdio"))
+                    report_error_at(expr->line, expr->column, "writescrn requires !#entryuse <ytdio.hly>");
+                if (strcmp(name, "y_console_write") == 0 && !env_has_entry(scope, "ytdio"))
+                    report_error_at(expr->line, expr->column, "y_console_write requires !#entryuse <ytdio.hly>");
+                if (strcmp(name, "writescrn") != 0 && !is_builtin_name(name) && !find_value(scope, name)) {
                     char message[256];
                     snprintf(message, sizeof(message), "call to undefined function '%s'", name);
                     report_error_at(expr->line, expr->column, message);
@@ -1014,7 +1113,7 @@ static Value call_function(Expr *expr, Env *env) {
                   strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
                   strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
                   strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
-                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0 || strcmp(name, "coroutine") == 0 ||
+                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "y_console_write") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0 || strcmp(name, "coroutine") == 0 ||
                   strcmp(name, "resume") == 0 || strcmp(name, "iscoroutine") == 0 ||
                   strcmp(name, "coroutinedone") == 0;
     }
@@ -1248,8 +1347,22 @@ static Value call_function(Expr *expr, Env *env) {
                     if (!failed) { free(args); return nil_value(); }
                 }
             }
+        } else if (strcmp(name, "y_console_write") == 0) {
+            if (!env_has_entry(env, "ytdio")) {
+                report_error_at(expr->line, expr->column, "y_console_write requires !#entryuse <ytdio.hly>");
+            } else if (expr->as.call.count != 1) {
+                report_error_at(expr->line, expr->column, "y_console_write expects exactly one value");
+            } else {
+                write_value(stdout, args[0]);
+                fputc('\n', stdout);
+                fflush(stdout);
+                free(args);
+                return nil_value();
+            }
         } else if (strcmp(name, "input") == 0) {
-            if (expr->as.call.count > 1) report_error_at(expr->line, expr->column, "input expects zero arguments or one prompt string");
+            if (!env_has_entry(env, "ytdio"))
+                report_error_at(expr->line, expr->column, "!#inptype requires !#entryuse <ytdio.hly>");
+            else if (expr->as.call.count > 1) report_error_at(expr->line, expr->column, "input expects zero arguments or one prompt string");
             else if (expr->as.call.count == 1 && args[0].kind != V_STRING) report_error_at(expr->line, expr->column, "input prompt must be a string");
             else {
                 if (expr->as.call.count == 1) {
@@ -1860,8 +1973,11 @@ static Result execute(Stmt *stmt, Env *env) {
             break;
         }
         case S_EXPR: (void)evaluate(stmt->as.expression, env); break;
-        case S_OUTPUT: write_value(stdout, evaluate(stmt->as.expression, env)); fputc('\n', stdout); break;
-        case S_ERROR_OUTPUT: write_value(stderr, evaluate(stmt->as.expression, env)); fputc('\n', stderr); break;
+        case S_ERROR_OUTPUT:
+            if (!env_has_entry(env, "ytderr"))
+                report_error_at(stmt->line, stmt->column, "errstate requires !#entryuse <ytderr.hly>");
+            else { write_value(stderr, evaluate(stmt->as.expression, env)); fputc('\n', stderr); }
+            break;
         case S_MEMORY: {
             Value size_value = evaluate(stmt->as.memory.size, env); double size;
             if (!number_value(size_value, &size, stmt->line)) break;
@@ -1945,6 +2061,20 @@ static Result execute(Stmt *stmt, Env *env) {
             char *source = read_entire_file(path.as.string, NULL);
             if (source) { run_source(source, path.as.string, env); free(source); }
             else failed = true;
+            break;
+        }
+        case S_ENTRYUSE: {
+            char *name = entry_basename(stmt->as.entry_library);
+            const char *source = name ? y_embedded_library(name) : NULL;
+            if (!source) {
+                char message[256];
+                snprintf(message, sizeof(message), "unknown embedded entry '%s'", stmt->as.entry_library);
+                report_error_at(stmt->line, stmt->column, message);
+            } else if (run_source(source, name, env)) {
+                if (strcmp(name, "ytdio") == 0) env->entry_ytdio = true;
+                if (strcmp(name, "ytderr") == 0) env->entry_ytderr = true;
+            }
+            free(name);
             break;
         }
         case S_EMBEDDED_INCLUDE: {
@@ -2231,7 +2361,7 @@ static void collect_statement_ids(Stmt *stmt, Stmt **statements, size_t statemen
             case S_LOCAL: case S_ASSIGN:
                 collect_expression_ids(stmt->as.variable.value, expressions, expression_capacity);
                 break;
-            case S_EXPR: case S_OUTPUT: case S_ERROR_OUTPUT:
+            case S_EXPR: case S_ERROR_OUTPUT:
             case S_INCLUDE: case S_ADEQUIT:
                 collect_expression_ids(stmt->as.expression, expressions, expression_capacity);
                 break;

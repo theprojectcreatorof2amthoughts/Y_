@@ -43,3 +43,7 @@ Clang's native warnings are shown with source locations and warning option names
 The current backend packages Y_ source and the existing interpreter/runtime into
 a native executable. It is a native executable build with module bundling, not
 yet a direct Y_-to-LLVM-IR frontend.
+
+## Installed runtime
+
+The interpreter/compiler support code is built as the static archive `build/libyruntime.a`. `ylang` and `gyy` link against this archive, and native programs produced by `gyy` link it as well. `make install` places the archive at `/usr/ylib/runtime/libyruntime.a` and the public runtime header at `/usr/include/y_/y_.h`. An installed `gyy` first checks its build-time archive path, then the system path. Set `Y_RUNTIME_ARCHIVE` or `Y_RUNTIME_INCLUDE_DIR` to override those paths.

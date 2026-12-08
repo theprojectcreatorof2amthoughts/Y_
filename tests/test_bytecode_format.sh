@@ -7,6 +7,7 @@ errors="$(mktemp)"
 bad_file="$(mktemp --suffix=.ybc)"
 trap 'rm -f "$source_file" "$bytecode_file" "$output" "$errors" "$bad_file"' EXIT
 cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
 stash total = 0
 lpdo(!#integ i == 1; i <= 5; i+)
     total = total + i

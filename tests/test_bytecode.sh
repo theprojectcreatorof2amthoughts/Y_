@@ -5,6 +5,7 @@ output="$(mktemp)"
 errors="$(mktemp)"
 trap 'rm -f "$source_file" "$output" "$errors"' EXIT
 cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
 writescrn >^ 2 + 3 * 4
 writescrn >^ 2 ** 3 ** 2
 writescrn >^ no both (1 / 0 == 1)

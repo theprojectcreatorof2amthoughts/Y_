@@ -2,9 +2,9 @@ name: Y_ build and compiler tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/entryuse-ytdio-ytderr]
   pull_request:
-    branches: [main]
+    branches: [main, feature/entryuse-ytdio-ytderr]
 
 jobs:
   build:
@@ -38,6 +38,10 @@ jobs:
         run: make test-coroutines
       - name: Test YBC bytecode format
         run: make test-bytecode-format
+      - name: Test entry package dependencies
+        run: make test-entryuse
+      - name: Test system include and runtime installation
+        run: make test-install
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc

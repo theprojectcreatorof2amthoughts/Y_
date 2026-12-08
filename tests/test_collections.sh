@@ -5,6 +5,7 @@ output="$(mktemp)"
 errors="$(mktemp)"
 trap 'rm -f "$source_file" "$output" "$errors"' EXIT
 cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
 stash values = list("first", 2, yes)
 writescrn >^ type(values)
 writescrn >^ length(values)

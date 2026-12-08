@@ -1,11 +1,13 @@
+!#entryuse <ytdio.hly>
+!#entryuse <ytderr.hly>
 define graph_lining(x, y, z)
-    writescrn <^ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-    writescrn <^ xxxxxyyyxxxxyyyyyyxxxxxxxyyyyyyxxxx
-    writescrn <^ xxxyyxxxyyxyxxxxxyxxxxxxyxxxxxyxxxx
-    writescrn <^ xxxyyyyyyyxyxxxxxyxxxxxxyxxxxxyxxxx
-    writescrn <^ xxxyxxxxxyxyxxxxxyxxxxxxyxxxxxyxxxx
-    writescrn <^ xxxyxxxxxyxyxxxxxyxxxxxxyxxxxxyxxxx
-    writescrn <^ xxxyxxxxxyxxyyyyyxxxxxxxxyyyyyxxxxx
+    writescrn >^ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    writescrn >^ xxxxxyyyxxxxyyyyyyxxxxxxxyyyyyyxxxx
+    writescrn >^ xxxyyxxxyyxyxxxxxyxxxxxxyxxxxxyxxxx
+    writescrn >^ xxxyyyyyyyxyxxxxxyxxxxxxyxxxxxyxxxx
+    writescrn >^ xxxyxxxxxyxyxxxxxyxxxxxxyxxxxxyxxxx
+    writescrn >^ xxxyxxxxxyxyxxxxxyxxxxxxyxxxxxyxxxx
+    writescrn >^ xxxyxxxxxyxxyyyyyxxxxxxxxyyyyyxxxxx
     done
 done
 

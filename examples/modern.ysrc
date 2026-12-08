@@ -1,5 +1,6 @@
 ## Y_ original vocabulary with the new operators and built-ins.
 
+!#entryuse <ytdio.hly>
 stash radius = 5
 stash area = 3.141592653589793 * radius ** 2
 writescrn >^ "Circle area: " .. tostring(area)

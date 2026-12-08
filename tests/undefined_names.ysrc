@@ -1,3 +1,4 @@
+!#entryuse <ytdio.hly>
 stash known = 42
 writescrn >^ known
 writescrn >^ missing_global

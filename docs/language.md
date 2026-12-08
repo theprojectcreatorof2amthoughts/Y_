@@ -18,6 +18,7 @@ stash !${score-level@v2} = 96
 ## Functions and control flow
 
 ```y_
+!#entryuse <ytdio.hly>
 define classify(score)
     when score >= 90 doit
         give "excellent"
@@ -40,6 +41,7 @@ done
 Use `!#integ` for finite whole-number variables and `!#decim` for finite numeric variables. Both declarations use `==` for their initial value. Assignments continue to enforce the declared type.
 
 ```y_
+!#entryuse <ytdio.hly>
 !#integ r == 8
 lpdo(!#integ t == 4; t < r; t+)
     writescrn >^ t
@@ -53,6 +55,7 @@ done
 Use `attempt` with an optional `rescue name doit` handler and optional `ensure doit` cleanup block. At least one of `rescue` or `ensure` is required. `raise(value)` throws any Y_ value; the nearest enclosing rescue receives it in the named variable. An uncaught exception is reported and makes the program fail. The ensure block runs whether the attempt succeeds, is rescued, or propagates an exception.
 
 ```y_
+!#entryuse <ytdio.hly>
 attempt
     raise("something went wrong")
 rescue problem doit
@@ -67,6 +70,7 @@ done
 Create a resumable procedure instance with `coroutine(procedure, arguments...)`. The procedure starts on the first `resume(generator)` call. Each `yield value` suspends it and returns that value to the caller; the next resume continues after the yield. `give value` finishes the coroutine and returns its final value from that resume. `coroutinedone(generator)` checks completion, and `iscoroutine(value)` checks the value type. Coroutine execution preserves local variables and supports yields inside `when`, `repeatwhile`, and `lpdo` blocks.
 
 ```y_
+!#entryuse <ytdio.hly>
 define count_from(start)
     stash current = start
     yield current
@@ -127,9 +131,13 @@ Additional operators:
 
 `name define = yes` checks whether a variable has been defined, even if its value is `void`; use `no` to check that it has not been defined. This operator does not evaluate the variable's value.
 
-## Custom statements and libraries
+## Entries, custom statements, and libraries
+
+Entries enable language syntax and runtime capabilities. Use `!#entryuse <name.hly>` to activate an embedded entry package. The entry system is separate from `!#inclib` and `!#libinc`: entries enable language features, while HLY imports load reusable Y_ source.
 
 ```y_
+!#entryuse <ytdio.hly>
+!#entryuse <ytderr.hly>
 writescrn >^ "hello"
 errstate <^ "a diagnostic message"
 memdesig !$bytes, 32
@@ -138,11 +146,13 @@ stash first_byte = memread(!$bytes, 0)
 !#inclib %stdlib/math.hly%
 ```
 
-`writescrn >^` prints one value and a newline to standard output. `errstate <^` prints one value and a newline to standard error without marking the program as failed. `memdesig` creates a zero-filled byte buffer up to 16 MiB; reads and writes use zero-based integer indexes. `!#inclib %path.hly%` imports a `.hly` Header Library Y file embedded in the executable at build time; its path can include folders. `!#libinc "path.hly"` loads an external `.hly` Header Library Y file directly from disk at runtime. Both `!#inclib` and `!#libinc` require `.hly`: `!#inclib` imports a build-embedded library, while `!#libinc` imports an external library file. The old `.yl` extension is no longer accepted. `!#adeq "path.yaq"` loads an external Adequit file into the current environment. Adequits can import `.hly` libraries, perform calculations, and define procedures that the importing `.ysrc` file can call.
+`writescrn >^` is provided by `ytdio.hly` and prints one value and a newline to standard output. `errstate <^` is provided by `ytderr.hly` and prints one value and a newline to standard error without marking the program as failed. Using either statement without its entry is a compile-time error. `memdesig` creates a zero-filled byte buffer up to 16 MiB; reads and writes use zero-based integer indexes. `!#inclib %path.hly%` imports a `.hly` Header Library Y file embedded in the executable at build time; its path can include folders. `!#libinc "path.hly"` loads an external `.hly` Header Library Y file directly from disk at runtime. Both `!#inclib` and `!#libinc` require `.hly`: `!#inclib` imports a build-embedded library, while `!#libinc` imports an external library file. The old `.yl` extension is no longer accepted. `!#adeq "path.yaq"` loads an external Adequit file into the current environment. Adequits can import `.hly` libraries, perform calculations, and define procedures that the importing `.ysrc` file can call.
 
 ### Header Library Y (`.hly`) and Adequits (`.yaq`)
 
-`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.
+System entry packages are kept in `yinclude/` in the source tree and installed to `/usr/yinclude` by `make install` (or to `$(DESTDIR)$(Y_INCLUDE_DIR)` when packaging). The build also embeds these files into `ylang` and native programs, so the installed compiler does not need to reopen an entry package each time a program runs. `yinclude/ytdio.hly` provides reusable helpers including `ytdio_print`, `ytdio_read`, `ytdio_read_nonempty`, and `ytdio_confirm`; `yinclude/ytderr.hly` provides diagnostic helper procedures. The primitive statements remain backed by the runtime.
+
+`.hly` means **Header Library Y**. A `.hly` file can also be registered as an entry package and enabled with `!#entryuse <name.hly>`; the standard `ytdio.hly` and `ytderr.hly` entries respectively enable console output/input and error output. Entry packages are embedded at build time and are not ordinary text includes. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.
 
 An **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.
 
@@ -151,6 +161,7 @@ An **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` progra
 Import a `.ysrc` module with `import "path.ysrc" as alias`. Each imported module runs in its own environment; its private variables are not added to the importing program. A module exposes only names listed with `export name`. The imported module value is a table, so use `tableget(module, "name")` to retrieve an export and call exported procedures normally. Module paths are resolved relative to the process working directory.
 
 ```y_
+!#entryuse <ytdio.hly>
 import "math_tools.ysrc" as math_tools
 stash answer = tableget(math_tools, "add")(20, 22)
 writescrn >^ answer
@@ -170,9 +181,10 @@ Only `add` is visible through the imported module table; `private_value` remains
 
 ## Reading input
 
-Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
+Use `!#inptype("prompt")` (or `!#inptype "prompt"`) as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Both forms require `!#entryuse <ytdio.hly>`. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
 
 ```y_
+!#entryuse <ytdio.hly>
 stash username = !#inptype("")
 writescrn >^ "Hello, /:username:/"
 ```
