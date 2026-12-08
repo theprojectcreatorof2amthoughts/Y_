@@ -22,3 +22,657 @@ define ytderr_print_code(code, message)
     errstate <^ "[" .. tostring(code) .. "] " .. tostring(message)
     give void
 done
+$# Diagnostic severity helpers.
+define ytderr_error(message)
+    errstate <^ "[ERROR] " .. tostring(message)
+    give message
+done
+define ytderr_warning(message)
+    errstate <^ "[WARNING] " .. tostring(message)
+    give message
+done
+define ytderr_info(message)
+    errstate <^ "[INFO] " .. tostring(message)
+    give message
+done
+define ytderr_debug(message)
+    errstate <^ "[DEBUG] " .. tostring(message)
+    give message
+done
+define ytderr_fatal(message)
+    errstate <^ "[FATAL] " .. tostring(message)
+    give message
+done
+define ytderr_notice(message)
+    errstate <^ "[NOTICE] " .. tostring(message)
+    give message
+done
+define ytderr_deprecated(message)
+    errstate <^ "[DEPRECATED] " .. tostring(message)
+    give message
+done
+define ytderr_trace(message)
+    errstate <^ "[TRACE] " .. tostring(message)
+    give message
+done
+define ytderr_emit(level, message)
+    errstate <^ "[" .. tostring(level) .. "] " .. tostring(message)
+    give message
+done
+$# Context helpers keep location and operation information in a consistent format.
+define ytderr_at(location, message)
+    errstate <^ tostring(location) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_in(function_name, message)
+    errstate <^ "in " .. tostring(function_name) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_for(operation, message)
+    errstate <^ tostring(operation) .. " failed: " .. tostring(message)
+    give message
+done
+define ytderr_from(source, message)
+    errstate <^ "from " .. tostring(source) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_during(operation, message)
+    errstate <^ "while " .. tostring(operation) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_on(resource, message)
+    errstate <^ tostring(resource) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_named(name, message)
+    errstate <^ tostring(name) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_context_pair(first, second, message)
+    errstate <^ tostring(first) .. "/" .. tostring(second) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_context_triple(first, second, third, message)
+    errstate <^ tostring(first) .. "/" .. tostring(second) .. "/" .. tostring(third) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_file(path, message)
+    errstate <^ "file " .. tostring(path) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_line(path, line, message)
+    errstate <^ tostring(path) .. ":" .. tostring(line) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_operation(operation, target, message)
+    errstate <^ tostring(operation) .. " " .. tostring(target) .. ": " .. tostring(message)
+    give message
+done
+define ytderr_expected(expected, actual)
+    errstate <^ "expected " .. tostring(expected) .. ", received " .. tostring(actual)
+    give actual
+done
+define ytderr_received(label, value)
+    errstate <^ "received " .. tostring(label) .. ": " .. tostring(value)
+    give value
+done
+define ytderr_missing(name)
+    errstate <^ "missing required value: " .. tostring(name)
+    give void
+done
+define ytderr_invalid(name, value)
+    errstate <^ "invalid " .. tostring(name) .. ": " .. tostring(value)
+    give value
+done
+define ytderr_out_of_range(name, value)
+    errstate <^ tostring(name) .. " is outside the accepted range: " .. tostring(value)
+    give value
+done
+define ytderr_empty(name)
+    errstate <^ tostring(name) .. " cannot be empty"
+    give void
+done
+$# Error-code helpers use caller-provided codes and do not assume a global registry.
+define ytderr_code(code, message)
+    errstate <^ "[" .. tostring(code) .. "] " .. tostring(message)
+    give code
+done
+define ytderr_code_context(code, context, message)
+    errstate <^ "[" .. tostring(code) .. "] " .. tostring(context) .. ": " .. tostring(message)
+    give code
+done
+define ytderr_code_file(code, path, message)
+    errstate <^ "[" .. tostring(code) .. "] file " .. tostring(path) .. ": " .. tostring(message)
+    give code
+done
+define ytderr_code_operation(code, operation, message)
+    errstate <^ "[" .. tostring(code) .. "] " .. tostring(operation) .. ": " .. tostring(message)
+    give code
+done
+define ytderr_code_expected(code, expected, actual)
+    errstate <^ "[" .. tostring(code) .. "] expected " .. tostring(expected) .. ", got " .. tostring(actual)
+    give code
+done
+define ytderr_code_missing(code, name)
+    errstate <^ "[" .. tostring(code) .. "] missing " .. tostring(name)
+    give code
+done
+define ytderr_code_invalid(code, name, value)
+    errstate <^ "[" .. tostring(code) .. "] invalid " .. tostring(name) .. ": " .. tostring(value)
+    give code
+done
+define ytderr_code_permission(code, resource)
+    errstate <^ "[" .. tostring(code) .. "] permission denied: " .. tostring(resource)
+    give code
+done
+define ytderr_code_not_found(code, resource)
+    errstate <^ "[" .. tostring(code) .. "] not found: " .. tostring(resource)
+    give code
+done
+define ytderr_code_timeout(code, operation)
+    errstate <^ "[" .. tostring(code) .. "] timed out: " .. tostring(operation)
+    give code
+done
+define ytderr_code_unavailable(code, resource)
+    errstate <^ "[" .. tostring(code) .. "] unavailable: " .. tostring(resource)
+    give code
+done
+define ytderr_code_conflict(code, resource)
+    errstate <^ "[" .. tostring(code) .. "] conflict: " .. tostring(resource)
+    give code
+done
+define ytderr_code_unsupported(code, feature)
+    errstate <^ "[" .. tostring(code) .. "] unsupported: " .. tostring(feature)
+    give code
+done
+define ytderr_code_internal(code, message)
+    errstate <^ "[" .. tostring(code) .. "] internal error: " .. tostring(message)
+    give code
+done
+define ytderr_code_configuration(code, setting, message)
+    errstate <^ "[" .. tostring(code) .. "] configuration " .. tostring(setting) .. ": " .. tostring(message)
+    give code
+done
+define ytderr_code_input(code, message)
+    errstate <^ "[" .. tostring(code) .. "] input error: " .. tostring(message)
+    give code
+done
+define ytderr_code_output(code, message)
+    errstate <^ "[" .. tostring(code) .. "] output error: " .. tostring(message)
+    give code
+done
+$# Validation and assertion helpers return a boolean-like Y_ value to the caller.
+define ytderr_assert(condition, message)
+    when condition doit
+        give yes
+    else
+        ytderr_error(message)
+        give no
+    done
+done
+define ytderr_require(condition, message)
+    when condition doit
+        give yes
+    else
+        ytderr_fatal(message)
+        give no
+    done
+done
+define ytderr_check_nonempty(value, label)
+    when length(tostring(value)) > 0 doit
+        give yes
+    else
+        ytderr_empty(label)
+        give no
+    done
+done
+define ytderr_check_equal(expected, actual, label)
+    when expected == actual doit
+        give yes
+    else
+        ytderr_expected(label .. " = " .. tostring(expected), actual)
+        give no
+    done
+done
+define ytderr_check_not_equal(first, second, label)
+    when first ~= second doit
+        give yes
+    else
+        ytderr_invalid(label, first)
+        give no
+    done
+done
+define ytderr_check_present(value, label)
+    when value == void doit
+        ytderr_missing(label)
+        give no
+    else
+        give yes
+    done
+done
+define ytderr_check_choice(value, first, second, label)
+    when value == first doit
+        give yes
+    else
+        when value == second doit
+            give yes
+        else
+            ytderr_invalid(label, value)
+            give no
+        done
+    done
+done
+define ytderr_check_choice_three(value, first, second, third, label)
+    when value == first doit
+        give yes
+    else
+        when value == second doit
+            give yes
+        else
+            when value == third doit
+                give yes
+            else
+                ytderr_invalid(label, value)
+                give no
+            done
+        done
+    done
+done
+define ytderr_check_range_min(value, minimum, label)
+    when value >= minimum doit
+        give yes
+    else
+        ytderr_out_of_range(label, value)
+        give no
+    done
+done
+define ytderr_check_range_max(value, maximum, label)
+    when value <= maximum doit
+        give yes
+    else
+        ytderr_out_of_range(label, value)
+        give no
+    done
+done
+define ytderr_check_range(value, minimum, maximum, label)
+    when value >= minimum both value <= maximum doit
+        give yes
+    else
+        ytderr_out_of_range(label, value)
+        give no
+    done
+done
+define ytderr_check_positive(value, label)
+    when value > 0 doit
+        give yes
+    else
+        ytderr_out_of_range(label, value)
+        give no
+    done
+done
+define ytderr_check_nonnegative(value, label)
+    when value >= 0 doit
+        give yes
+    else
+        ytderr_out_of_range(label, value)
+        give no
+    done
+done
+define ytderr_check_length_min(value, minimum, label)
+    when length(tostring(value)) >= minimum doit
+        give yes
+    else
+        ytderr_out_of_range(label, length(tostring(value)))
+        give no
+    done
+done
+define ytderr_check_length_max(value, maximum, label)
+    when length(tostring(value)) <= maximum doit
+        give yes
+    else
+        ytderr_out_of_range(label, length(tostring(value)))
+        give no
+    done
+done
+define ytderr_check_length(value, minimum, maximum, label)
+    when length(tostring(value)) >= minimum both length(tostring(value)) <= maximum doit
+        give yes
+    else
+        ytderr_out_of_range(label, length(tostring(value)))
+        give no
+    done
+done
+define ytderr_check_prefix(value, prefix, label)
+    when length(tostring(value)) >= length(tostring(prefix)) doit
+        give yes
+    else
+        ytderr_invalid(label, value)
+        give no
+    done
+done
+define ytderr_check_truthy(value, label)
+    when value doit
+        give yes
+    else
+        ytderr_error(label)
+        give no
+    done
+done
+define ytderr_check_false(value, label)
+    when value doit
+        ytderr_error(label)
+        give no
+    else
+        give yes
+    done
+done
+$# Multi-part reports produce separate diagnostic lines so they remain readable.
+define ytderr_report_two(first, second)
+    errstate <^ tostring(first)
+    errstate <^ tostring(second)
+    give void
+done
+define ytderr_report_three(first, second, third)
+    errstate <^ tostring(first)
+    errstate <^ tostring(second)
+    errstate <^ tostring(third)
+    give void
+done
+define ytderr_report_summary(title, detail)
+    errstate <^ tostring(title)
+    errstate <^ tostring(detail)
+    give void
+done
+define ytderr_report_with_hint(message, hint)
+    errstate <^ tostring(message)
+    errstate <^ "Hint: " .. tostring(hint)
+    give void
+done
+define ytderr_report_with_cause(message, cause)
+    errstate <^ tostring(message)
+    errstate <^ "Caused by: " .. tostring(cause)
+    give void
+done
+define ytderr_report_with_action(message, action)
+    errstate <^ tostring(message)
+    errstate <^ "Suggested action: " .. tostring(action)
+    give void
+done
+define ytderr_report_field(name, value)
+    errstate <^ "  " .. tostring(name) .. ": " .. tostring(value)
+    give void
+done
+define ytderr_report_fields(first_name, first_value, second_name, second_value)
+    ytderr_report_field(first_name, first_value)
+    ytderr_report_field(second_name, second_value)
+    give void
+done
+define ytderr_report_three_fields(a_name, a_value, b_name, b_value, c_name, c_value)
+    ytderr_report_field(a_name, a_value)
+    ytderr_report_field(b_name, b_value)
+    ytderr_report_field(c_name, c_value)
+    give void
+done
+define ytderr_report_section(title, message)
+    errstate <^ "--- " .. tostring(title) .. " ---"
+    errstate <^ tostring(message)
+    give void
+done
+define ytderr_report_boundary(message)
+    errstate <^ "--------------------------------"
+    errstate <^ tostring(message)
+    errstate <^ "--------------------------------"
+    give void
+done
+define ytderr_report_startup(component, message)
+    errstate <^ "startup/" .. tostring(component) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_shutdown(component, message)
+    errstate <^ "shutdown/" .. tostring(component) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_runtime(component, message)
+    errstate <^ "runtime/" .. tostring(component) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_compile(source, message)
+    errstate <^ "compile/" .. tostring(source) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_io(operation, path, message)
+    errstate <^ "io/" .. tostring(operation) .. " " .. tostring(path) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_network(operation, endpoint, message)
+    errstate <^ "network/" .. tostring(operation) .. " " .. tostring(endpoint) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_user_input(field, message)
+    errstate <^ "input/" .. tostring(field) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_configuration(setting, message)
+    errstate <^ "config/" .. tostring(setting) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_security(area, message)
+    errstate <^ "security/" .. tostring(area) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_data(resource, message)
+    errstate <^ "data/" .. tostring(resource) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_state(component, state, message)
+    errstate <^ tostring(component) .. "[" .. tostring(state) .. "]: " .. tostring(message)
+    give void
+done
+define ytderr_report_retry(operation, attempt, message)
+    errstate <^ tostring(operation) .. " attempt " .. tostring(attempt) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_limit(resource, limit, actual)
+    errstate <^ tostring(resource) .. " limit " .. tostring(limit) .. ", got " .. tostring(actual)
+    give void
+done
+define ytderr_report_dependency(name, message)
+    errstate <^ "dependency " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_version(name, required, actual)
+    errstate <^ tostring(name) .. " requires " .. tostring(required) .. ", found " .. tostring(actual)
+    give void
+done
+define ytderr_report_platform(name, message)
+    errstate <^ "platform " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_permission(action, resource)
+    errstate <^ "permission denied to " .. tostring(action) .. " " .. tostring(resource)
+    give void
+done
+define ytderr_report_not_found(kind, name)
+    errstate <^ tostring(kind) .. " not found: " .. tostring(name)
+    give void
+done
+define ytderr_report_already_exists(kind, name)
+    errstate <^ tostring(kind) .. " already exists: " .. tostring(name)
+    give void
+done
+define ytderr_report_cancelled(operation)
+    errstate <^ "cancelled: " .. tostring(operation)
+    give void
+done
+define ytderr_report_timeout(operation)
+    errstate <^ "timeout: " .. tostring(operation)
+    give void
+done
+define ytderr_report_unavailable(resource)
+    errstate <^ "unavailable: " .. tostring(resource)
+    give void
+done
+define ytderr_report_unsupported(feature)
+    errstate <^ "unsupported feature: " .. tostring(feature)
+    give void
+done
+define ytderr_report_internal(message)
+    errstate <^ "internal: " .. tostring(message)
+    give void
+done
+define ytderr_report_cleanup(resource, message)
+    errstate <^ "cleanup " .. tostring(resource) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_recovery(operation, message)
+    errstate <^ "recovery " .. tostring(operation) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_consistency(resource, message)
+    errstate <^ "consistency " .. tostring(resource) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_integrity(resource, message)
+    errstate <^ "integrity " .. tostring(resource) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_validation(field, message)
+    errstate <^ "validation " .. tostring(field) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_assertion(expression, message)
+    errstate <^ "assertion " .. tostring(expression) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_contract(contract, message)
+    errstate <^ "contract " .. tostring(contract) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_precondition(name, message)
+    errstate <^ "precondition " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_postcondition(name, message)
+    errstate <^ "postcondition " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_invariant(name, message)
+    errstate <^ "invariant " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_boundary_error(name, message)
+    errstate <^ "boundary " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_protocol(name, message)
+    errstate <^ "protocol " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_serialization(name, message)
+    errstate <^ "serialization " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_parsing(name, message)
+    errstate <^ "parsing " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_loading(name, message)
+    errstate <^ "loading " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_saving(name, message)
+    errstate <^ "saving " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_transfer(name, message)
+    errstate <^ "transfer " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_execution(name, message)
+    errstate <^ "execution " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_resource(name, message)
+    errstate <^ "resource " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_environment(name, message)
+    errstate <^ "environment " .. tostring(name) .. ": " .. tostring(message)
+    give void
+done
+define ytderr_report_state_change(name, before, after)
+    errstate <^ tostring(name) .. " changed from " .. tostring(before) .. " to " .. tostring(after)
+    give void
+done
+define ytderr_report_comparison(name, expected, actual)
+    errstate <^ tostring(name) .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual)
+    give void
+done
+define ytderr_report_count(name, expected, actual)
+    errstate <^ tostring(name) .. " count expected " .. tostring(expected) .. ", got " .. tostring(actual)
+    give void
+done
+define ytderr_report_type(name, expected, actual)
+    errstate <^ tostring(name) .. " type expected " .. tostring(expected) .. ", got " .. tostring(actual)
+    give void
+done
+define ytderr_report_format(name, value)
+    errstate <^ "invalid format for " .. tostring(name) .. ": " .. tostring(value)
+    give void
+done
+define ytderr_report_encoding(name, value)
+    errstate <^ "invalid encoding for " .. tostring(name) .. ": " .. tostring(value)
+    give void
+done
+define ytderr_report_checksum(name, expected, actual)
+    errstate <^ tostring(name) .. " checksum expected " .. tostring(expected) .. ", got " .. tostring(actual)
+    give void
+done
+define ytderr_report_version_mismatch(name, expected, actual)
+    errstate <^ tostring(name) .. " version mismatch: expected " .. tostring(expected) .. ", got " .. tostring(actual)
+    give void
+done
+define ytderr_report_unsupported_value(name, value)
+    errstate <^ "unsupported value for " .. tostring(name) .. ": " .. tostring(value)
+    give void
+done
+define ytderr_report_duplicate(name, value)
+    errstate <^ "duplicate " .. tostring(name) .. ": " .. tostring(value)
+    give void
+done
+define ytderr_report_missing_argument(name)
+    errstate <^ "missing argument: " .. tostring(name)
+    give void
+done
+define ytderr_report_extra_argument(name)
+    errstate <^ "unexpected argument: " .. tostring(name)
+    give void
+done
+define ytderr_report_invalid_argument(name, value)
+    errstate <^ "invalid argument " .. tostring(name) .. ": " .. tostring(value)
+    give void
+done
+define ytderr_report_argument_range(name, minimum, maximum, value)
+    errstate <^ "argument " .. tostring(name) .. " must be between " .. tostring(minimum) .. " and " .. tostring(maximum) .. "; got " .. tostring(value)
+    give void
+done
+define ytderr_report_argument_required(name)
+    errstate <^ "required argument is missing: " .. tostring(name)
+    give void
+done
+define ytderr_report_argument_conflict(first, second)
+    errstate <^ "arguments conflict: " .. tostring(first) .. " and " .. tostring(second)
+    give void
+done
+define ytderr_report_argument_unknown(name)
+    errstate <^ "unknown argument: " .. tostring(name)
+    give void
+done
+define ytderr_report_argument_deprecated(name)
+    errstate <^ "deprecated argument: " .. tostring(name)
+    give void
+done
+define ytderr_report_argument_unsupported(name)
+    errstate <^ "unsupported argument: " .. tostring(name)
+    give void
+done
