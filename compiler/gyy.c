@@ -101,12 +101,22 @@ static char *find_runtime_include(void) {
     snprintf(header, header_length, "%s/y_.h", local);
     FILE *file = fopen(header, "rb");
     free(header);
-    if (file) return local;
+    if (file) {
+        fclose(file);
+        return local;
+    }
     free(local);
-    file = fopen(GY_Y_SYSTEM_INCLUDE_DIR "/y_.h", "rb");
+    const char *system_dir = getenv("Y_RUNTIME_INCLUDE_DIR");
+    if (!system_dir || !*system_dir) system_dir = GY_Y_SYSTEM_INCLUDE_DIR;
+    size_t system_header_length = strlen(system_dir) + sizeof("/y_.h");
+    char *system_header = malloc(system_header_length);
+    if (!system_header) return NULL;
+    snprintf(system_header, system_header_length, "%s/y_.h", system_dir);
+    file = fopen(system_header, "rb");
+    free(system_header);
     if (!file) return NULL;
     fclose(file);
-    return dupstr(GY_Y_SYSTEM_INCLUDE_DIR);
+    return dupstr(system_dir);
 }
 static int write_c_string(FILE*f,const char*s) {
     if(fputc('"',f)==EOF)return 0;
