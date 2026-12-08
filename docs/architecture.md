@@ -24,3 +24,6 @@ The interpreter currently favors a small dependency-free implementation over byt
 ## Build and checks
 
 `make` builds the executable with a C11 compiler. Both Make and CMake discover `.hly` files and embed them into the executable; `.yaq` Adequits are loaded from disk at runtime. No external runtime libraries are required beyond the C math library.
+## Runtime and system entries
+
+The runtime implementation is packaged as `libyruntime.a` and installed under `/usr/ylib/runtime`. System entry sources are maintained in `yinclude/` and installed under `/usr/yinclude`; the build embeds the entry sources in the runtime archive so programs can use them without opening the source files at execution time.
