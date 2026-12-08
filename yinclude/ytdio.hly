@@ -1,0 +1,115 @@
+$# Y_ standard entry package: console input and output.
+$# The compiler activates writescrn and !#inptype when this entry is loaded.
+$# The low-level operations are implemented by the Y_ runtime.
+
+define ytdio_print(value)
+    writescrn >^ value
+    give value
+done
+
+define ytdio_print_pair(first, second)
+    writescrn >^ tostring(first) .. tostring(second)
+    give void
+done
+
+define ytdio_print_three(first, second, third)
+    writescrn >^ tostring(first) .. tostring(second) .. tostring(third)
+    give void
+done
+
+define ytdio_read(prompt)
+    give !#inptype prompt
+done
+
+define ytdio_read_line()
+    give !#inptype ""
+done
+
+define ytdio_read_nonempty(prompt)
+    stash result = !#inptype prompt
+    repeatwhile length(result) == 0 execute
+        result = !#inptype "Please enter a value: "
+    done
+    give result
+done
+
+define ytdio_confirm(prompt)
+    stash answer = lower(!#inptype prompt)
+    when answer == "y" both yes doit
+        give yes
+    else
+        when answer == "yes" doit
+            give yes
+        else
+            give no
+        done
+    done
+done
+
+define ytdio_print_separator(separator, left, right)
+    writescrn >^ tostring(left) .. separator .. tostring(right)
+    give void
+done
+
+define ytdio_print_label(label, value)
+    writescrn >^ tostring(label) .. tostring(value)
+    give void
+done
+
+define ytdio_print_status(label, status)
+    writescrn >^ "[" .. tostring(status) .. "] " .. tostring(label)
+    give void
+done
+
+define ytdio_print_list_item(index, value)
+    writescrn >^ tostring(index) .. ". " .. tostring(value)
+    give void
+done
+
+define ytdio_read_with_default(prompt, fallback)
+    stash result = !#inptype prompt
+    when length(result) == 0 doit
+        give fallback
+    else
+        give result
+    done
+done
+
+define ytdio_read_yes_no(prompt)
+    stash answer = lower(!#inptype prompt)
+    when answer == "yes" doit
+        give yes
+    else
+        when answer == "y" doit
+            give yes
+        else
+            when answer == "no" doit
+                give no
+            else
+                when answer == "n" doit
+                    give no
+                else
+                    give void
+                done
+            done
+        done
+    done
+done
+
+define ytdio_print_heading(title)
+    writescrn >^ ""
+    writescrn >^ title
+    writescrn >^ repeat("-", length(tostring(title)))
+    give void
+done
+
+define ytdio_print_key_value(key, value)
+    writescrn >^ tostring(key) .. ": " .. tostring(value)
+    give void
+done
+
+define ytdio_print_error_hint(message, hint)
+    writescrn >^ tostring(message)
+    writescrn >^ "Hint: " .. tostring(hint)
+    give void
+done
