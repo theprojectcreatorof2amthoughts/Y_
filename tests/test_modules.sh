@@ -6,20 +6,26 @@ output="$(mktemp)"
 errors="$(mktemp)"
 trap 'rm -f "$module_file" "$source_file" "$output" "$errors"' EXIT
 cat > "$module_file" <<'EOF'
-define add(left, right)
-    give left + right
-done
-stash label = "public module"
-stash secret = "private module"
-export add
-export label
+define add(left, right) {
+    give left + right;
+};
+define label() {
+    give "public module";
+};
+define secret() {
+    give "private module";
+};
+export add;
+export label;
 EOF
 cat > "$source_file" <<EOF
-!#entryuse <ytdio.hly>
-import "$module_file" as utilities
-writescrn >^ tableget(utilities, "label")
-writescrn >^ tableget(utilities, "add")(20, 22)
-writescrn >^ tablehas(utilities, "secret")
+!#entryuse <ytdio.hly>;
+import "$module_file" as utilities;
+dodef main() {
+    writescrn >^ tableget(utilities, "label")();
+    writescrn >^ tableget(utilities, "add")(20, 22);
+    writescrn >^ tablehas(utilities, "secret");
+};
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
@@ -31,9 +37,11 @@ if [ "$(cat "$output")" != "$expected" ]; then
     exit 1
 fi
 cat > "$source_file" <<EOF
-!#entryuse <ytdio.hly>
-import "$module_file" as utilities
-writescrn >^ tableget(utilities, "missing")
+!#entryuse <ytdio.hly>;
+import "$module_file" as utilities;
+dodef main() {
+    writescrn >^ tableget(utilities, "missing");
+};
 EOF
 ./ylang "$source_file" >"$output" 2>"$errors"
 if [ "$(cat "$output")" != "void" ]; then
