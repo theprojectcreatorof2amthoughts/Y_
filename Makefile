@@ -108,6 +108,6 @@ test-install: all
 		printf 'define external_probe()\n writescrn >^ "external package works"\ndone\n' > "$tmp$(Y_INCLUDE_DIR)/externalprobe.hly"; \
 		printf '!#entryuse <ytdio.hly>\n!#entryuse <externalprobe.hly>\nexternal_probe()\n' > "$tmp/probe.ysrc"; \
 		Y_INCLUDE_DIR="$tmp$(Y_INCLUDE_DIR)" Y_RUNTIME_ARCHIVE="$tmp$(Y_RUNTIME_DIR)/libyruntime.a" Y_RUNTIME_INCLUDE_DIR="$$tmp$(Y_RUNTIME_INCLUDE_DIR)" "$$tmp$(BINDIR)/gyy" "$$tmp/probe.ysrc" -o "$$tmp/probe"; \
-		"$$tmp/probe" > "$$tmp/probe.out"; \
+		Y_INCLUDE_DIR="$tmp$(Y_INCLUDE_DIR)" "$tmp/probe" > "$tmp/probe.out"; \
 		grep -qx 'external package works' "$$tmp/probe.out"; \
 		echo 'PASS: system Y_ tools, entries, and runtime installation'
