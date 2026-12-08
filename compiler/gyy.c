@@ -20,6 +20,9 @@
 #ifndef GY_Y_SYSTEM_RUNTIME_ARCHIVE
 #define GY_Y_SYSTEM_RUNTIME_ARCHIVE "/usr/ylib/runtime/libyruntime.a"
 #endif
+#ifndef GY_Y_SYSTEM_INCLUDE_DIR
+#define GY_Y_SYSTEM_INCLUDE_DIR "/usr/include/y_"
+#endif
 #define MAX_INPUTS 128
 #define MAX_FLAGS 64
 
@@ -66,7 +69,13 @@ static char *read_source(const char *path) {
     s[got]=0;fclose(f);return s;
 }
 static const char *find_runtime_archive(void) {
-    FILE *archive = fopen(GY_Y_RUNTIME_ARCHIVE, "rb");
+    const char *override = getenv("Y_RUNTIME_ARCHIVE");
+    FILE *archive = override && *override ? fopen(override, "rb") : NULL;
+    if (archive) {
+        fclose(archive);
+        return override;
+    }
+    archive = fopen(GY_Y_RUNTIME_ARCHIVE, "rb");
     if (archive) {
         fclose(archive);
         return GY_Y_RUNTIME_ARCHIVE;
@@ -77,6 +86,27 @@ static const char *find_runtime_archive(void) {
         return GY_Y_SYSTEM_RUNTIME_ARCHIVE;
     }
     return NULL;
+}
+static char *find_runtime_include(void) {
+    size_t length = strlen(GY_Y_PROJECT_ROOT) + sizeof("/src");
+    char *local = malloc(length);
+    if (!local) return NULL;
+    snprintf(local, length, "%s/src", GY_Y_PROJECT_ROOT);
+    size_t header_length = strlen(local) + sizeof("/y_.h");
+    char *header = malloc(header_length);
+    if (!header) {
+        free(local);
+        return NULL;
+    }
+    snprintf(header, header_length, "%s/y_.h", local);
+    FILE *file = fopen(header, "rb");
+    free(header);
+    if (file) return local;
+    free(local);
+    file = fopen(GY_Y_SYSTEM_INCLUDE_DIR "/y_.h", "rb");
+    if (!file) return NULL;
+    fclose(file);
+    return dupstr(GY_Y_SYSTEM_INCLUDE_DIR);
 }
 static int write_c_string(FILE*f,const char*s) {
     if(fputc('"',f)==EOF)return 0;
@@ -184,7 +214,7 @@ static int compile(const char*clang,const char*out,const char*opt,char **inputs,
         snprintf(wrapper,n,"%s.gyy.c",out);
         if(!wrapper_file(wrapper,sources,inputs,count,entry,is_module))goto fail;
     }
-    char *inc=join(GY_Y_PROJECT_ROOT,"src");
+    char *inc=find_runtime_include();
     const char *runtime_archive = (!is_ir && !compile_only) ? find_runtime_archive() : NULL;
     if(!inc || (!is_ir && !compile_only && !runtime_archive)){
         if (!inc) fprintf(stderr,"gyy: error: out of memory\n");
@@ -260,7 +290,7 @@ int main(int argc,char**argv) {
             fputs("gyy: error: object input must be linked alone without -c or --check\n",stderr);
             return 2;
         }
-        char *inc=join(GY_Y_PROJECT_ROOT,"src");
+        char *inc=find_runtime_include();
         const char *runtime_archive=find_runtime_archive();
         if(!inc||!runtime_archive){
             fprintf(stderr,"gyy: error: Y_ runtime archive not found; build the project or install libyruntime.a under /usr/ylib/runtime\n");
