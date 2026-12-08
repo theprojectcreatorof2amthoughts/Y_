@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
-
 source_file="$(mktemp --suffix=.ysrc)"
 output="$(mktemp)"
 errors="$(mktemp)"
@@ -22,34 +21,30 @@ run_case() {
 }
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-
+!#entryuse <ytdio.hly>;
 dodef helper() {
-    writescrn >^ "helper called"
-}
-
+    writescrn >^ "helper called";
+};
 dodef main() {
-    writescrn >^ "dodef main called"
-    helper()
-}
+    writescrn >^ "dodef main called";
+    helper();
+};
 EOF
 run_case "$(printf 'dodef main called\nhelper called')"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-
+!#entryuse <ytdio.hly>;
 define main() {
-    writescrn >^ "define main must not auto-run"
-}
+    writescrn >^ "define main must not auto-run";
+};
 EOF
 run_case ""
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-
+!#entryuse <ytdio.hly>;
 voidfunc main() {
-    writescrn >^ "voidfunc main called"
-}
+    writescrn >^ "voidfunc main called";
+};
 EOF
 run_case "voidfunc main called"
 

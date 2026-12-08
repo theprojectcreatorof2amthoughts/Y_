@@ -7,10 +7,12 @@ errors="$(mktemp)"
 trap 'rm -f "$source_file" "$output" "$errors"' EXIT
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-writescrn >^ "Hello from Y_!"
-stash inp = !#inptype "Enter name: "
-writescrn >^ "Welcome " .. inp
+!#entryuse <ytdio.hly>;
+dodef main() {
+writescrn >^ "Hello from Y_!";
+stash inp = !#inptype "Enter name: ";
+writescrn >^ "Welcome " .. inp;
+};
 EOF
 
 ./gyy --check "$source_file"
@@ -24,7 +26,10 @@ if [ "$(cat "$output")" != "$expected" ]; then
 fi
 
 cat > "$source_file" <<'EOF'
-writescrn >^ "must fail without ytdio"
+
+dodef main() {
+writescrn >^ "must fail without ytdio";
+};
 EOF
 if ./gyy --check "$source_file" >"$output" 2>"$errors"; then
     echo "FAIL: gyy --check accepted writescrn without ytdio" >&2
@@ -33,7 +38,10 @@ fi
 grep -q 'writescrn requires !#entryuse <ytdio.hly>' "$errors"
 
 cat > "$source_file" <<'EOF'
-stash name = !#inptype("Name: ")
+
+dodef main() {
+stash name = !#inptype("Name: ");
+};
 EOF
 if ./gyy --check "$source_file" >"$output" 2>"$errors"; then
     echo "FAIL: gyy --check accepted !#inptype without ytdio" >&2
@@ -42,15 +50,20 @@ fi
 grep -q '!#inptype requires !#entryuse <ytdio.hly>' "$errors"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytderr.hly>
-errstate <^ "diagnostic"
+!#entryuse <ytderr.hly>;
+dodef main() {
+errstate <^ "diagnostic";
+};
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
 grep -qx 'diagnostic' "$errors"
 
 cat > "$source_file" <<'EOF'
-errstate <^ "must fail without ytderr"
+
+dodef main() {
+errstate <^ "must fail without ytderr";
+};
 EOF
 if ./gyy --check "$source_file" >"$output" 2>"$errors"; then
     echo "FAIL: gyy --check accepted errstate without ytderr" >&2
@@ -59,7 +72,10 @@ fi
 grep -q 'errstate requires !#entryuse <ytderr.hly>' "$errors"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <not_an_entry.hly>
+!#entryuse <not_an_entry.hly>;
+dodef main() {
+
+};
 EOF
 if ./gyy --check "$source_file" >"$output" 2>"$errors"; then
     echo "FAIL: gyy --check accepted an unknown entry" >&2
@@ -68,10 +84,12 @@ fi
 grep -q "unknown embedded entry 'not_an_entry.hly'" "$errors"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-ytdio_print("helper output")
-stash entered = ytdio_read("Helper input: ")
-writescrn >^ "Received: " .. entered
+!#entryuse <ytdio.hly>;
+dodef main() {
+ytdio_print("helper output");
+stash entered = ytdio_read("Helper input: ");
+writescrn >^ "Received: " .. entered;
+};
 EOF
 ./gyy --check "$source_file"
 printf 'Ada\n' | ./ylang "$source_file" >"$output" 2>"$errors"
@@ -84,8 +102,10 @@ if [ "$(cat "$output")" != "$expected" ]; then
 fi
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytderr.hly>
-ytderr_print("helper diagnostic")
+!#entryuse <ytderr.hly>;
+dodef main() {
+ytderr_print("helper diagnostic");
+};
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
@@ -94,10 +114,12 @@ grep -qx 'helper diagnostic' "$errors"
 echo "PASS: ytdio/ytderr entry gating, input syntax, and unknown-entry diagnostics"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-ytdio_write_success("ready")
-ytdio_write_two_column("key", "value")
-ytdio_write_menu_item("1", "Open")
+!#entryuse <ytdio.hly>;
+dodef main() {
+ytdio_write_success("ready");
+ytdio_write_two_column("key", "value");
+ytdio_write_menu_item("1", "Open");
+};
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"
@@ -110,11 +132,13 @@ if [ "$(cat "$output")" != "$expected" ]; then
 fi
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytderr.hly>
-ytderr_code("E_INPUT", "missing input")
-ytderr_report_argument_required("username")
-stash valid = ytderr_check_range(5, 1, 10, "count")
-stash prefix = ytderr_check_prefix("ytdio.hly", "ytdio", "entry")
+!#entryuse <ytderr.hly>;
+dodef main() {
+ytderr_code("E_INPUT", "missing input");
+ytderr_report_argument_required("username");
+stash valid = ytderr_check_range(5, 1, 10, "count");
+stash prefix = ytderr_check_prefix("ytdio.hly", "ytdio", "entry");
+};
 EOF
 ./gyy --check "$source_file"
 ./ylang "$source_file" >"$output" 2>"$errors"

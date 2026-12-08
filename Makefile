@@ -7,7 +7,7 @@ Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
 Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
 Y_RUNTIME_INCLUDE_DIR ?= $(PREFIX)/include/y_
 
-.PHONY: all clean libraries runtime FORCE test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse test-voidfunc test-auto-main install
+.PHONY: all clean libraries runtime FORCE test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse test-voidfunc test-auto-main test-oxy-stat install
 
 LIBRARY_FILES := $(shell find . -type f -name '*.hly' -not -path './.git/*' -not -path './build/*' | LC_ALL=C sort)
 EMBEDDER := build/embed_hly
@@ -102,17 +102,21 @@ test-voidfunc: ylang gyy
 test-auto-main: ylang gyy
 	sh tests/test_auto_main.sh
 
+test-oxy-stat: ylang gyy
+	sh tests/test_oxy_stat.sh
+
 test-install: all
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 		$(MAKE) install DESTDIR="$$tmp"; \
 		test -x "$$tmp$(BINDIR)/ylang"; \
 		test -x "$$tmp$(BINDIR)/gyy"; \
 		test -f "$$tmp$(Y_INCLUDE_DIR)/ytdio.hly"; \
-		test -f "$$tmp$(Y_INCLUDE_DIR)/ytderr.hly"; \
+		test -f "$tmp$(Y_INCLUDE_DIR)/ytderr.hly"; \
+		test -f "$tmp$(Y_INCLUDE_DIR)/oxy.hly"; \
 		test -f "$$tmp$(Y_RUNTIME_DIR)/libyruntime.a"; \
 		test -f "$$tmp$(Y_RUNTIME_INCLUDE_DIR)/y_.h"; \
-		printf 'define external_probe()\n writescrn >^ "external package works"\ndone\n' > "$tmp$(Y_INCLUDE_DIR)/externalprobe.hly"; \
-		printf '!#entryuse <ytdio.hly>\n!#entryuse <externalprobe.hly>\nexternal_probe()\n' > "$tmp/probe.ysrc"; \
+		printf 'define external_probe() {\n writescrn >^ "external package works";\n};\n' > "$tmp$(Y_INCLUDE_DIR)/externalprobe.hly"; \
+		printf '!#entryuse <ytdio.hly>;\n!#entryuse <externalprobe.hly>;\ndodef main() { external_probe(); };\n' > "$tmp/probe.ysrc"; \
 		Y_INCLUDE_DIR="$tmp$(Y_INCLUDE_DIR)" Y_RUNTIME_ARCHIVE="$tmp$(Y_RUNTIME_DIR)/libyruntime.a" Y_RUNTIME_INCLUDE_DIR="$$tmp$(Y_RUNTIME_INCLUDE_DIR)" "$$tmp$(BINDIR)/gyy" "$$tmp/probe.ysrc" -o "$$tmp/probe"; \
 		Y_INCLUDE_DIR="$tmp$(Y_INCLUDE_DIR)" "$tmp/probe" > "$tmp/probe.out"; \
 		grep -qx 'external package works' "$$tmp/probe.out"; \

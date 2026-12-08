@@ -27,7 +27,7 @@ typedef enum {
     T_COMMA, T_SEMI, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
     T_ASSIGN, T_EQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_POWER, T_IDIV, T_CONCAT, T_OUTPUT, T_ERROR_OUTPUT,
     T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT, T_ENTRYUSE, T_INPTYPE, T_INTEG, T_DECIM,
-    T_LBRACE, T_RBRACE
+    T_LBRACE, T_RBRACE, T_COLON
 } TokenKind;
 
 typedef struct { TokenKind kind; char *text; double number; int line; int column; } Token;
@@ -67,7 +67,7 @@ struct Env {
     char **names; Value *values; unsigned char *number_types;
     size_t count, capacity; Env *parent;
     char **exports; size_t export_count, export_capacity;
-    bool entry_ytdio, entry_ytderr;
+    bool entry_ytdio, entry_ytderr, entry_oxy;
 };
 struct Coroutine {
     Function *function;
@@ -98,7 +98,8 @@ struct Expr {
 
 typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
                S_EMBEDDED_INCLUDE, S_ENTRYUSE, S_ADEQUIT, S_IMPORT, S_EXPORT,
-               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD } StmtKind;
+               S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD,
+    S_STAT, S_LABEL, S_GOTO } StmtKind;
 struct Stmt {
     uint32_t id;
     StmtKind kind;
@@ -120,6 +121,8 @@ struct Stmt {
         struct { Stmt *initializer; Expr *condition; Stmt *update; Stmt *body; } for_loop;
         struct { Stmt *body; char *name; Stmt *handler; Stmt *finally_body; } try_stmt;
         Expr *yielded;
+        struct { char *name; Stmt *body; } label;
+        char *goto_name;
     } as;
 };
 
@@ -130,6 +133,7 @@ static bool exception_pending;
 static Value pending_exception;
 static bool check_only;
 static bool auto_entry_enabled;
+static int requested_exit_status;
 static const char *active_path = "<input>";
 static const char *active_source;
 
@@ -373,6 +377,7 @@ static void tokenize(Parser *parser, const char *source) {
         switch (cursor[-1]) {
             case '(': token.kind = T_LPAREN; break; case ')': token.kind = T_RPAREN; break;
             case '{': token.kind = T_LBRACE; break; case '}': token.kind = T_RBRACE; break;
+            case ':': token.kind = T_COLON; break;
             case ',': token.kind = T_COMMA; break; case ';': token.kind = T_SEMI; break;
             case '+': token.kind = T_PLUS; break; case '-': token.kind = T_MINUS; break;
             case '*': if (*cursor == '*') { ++cursor; token.kind = T_POWER; } else token.kind = T_STAR; break;
@@ -575,7 +580,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else);
 
 static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
     Stmt *head = NULL, **tail = &head;
-    while (peek(p)->kind != T_EOF && peek(p)->kind != T_RBRACE && !keyword(p, "done") &&
+    while (peek(p)->kind != T_EOF && peek(p)->kind != T_RBRACE &&
            !(stop_at_else && keyword(p, "else")) &&
            !(stop_at_try && (keyword(p, "rescue") || keyword(p, "ensure"))) &&
            (!failed || check_only)) {
@@ -613,16 +618,14 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
                 } while (match(p, T_COMMA));
                 expect(p, T_RPAREN, "expected ')' after parameters");
             }
-            if (match(p, T_LBRACE)) {
-                stmt->as.function.body = parse_block(p, false);
-                expect(p, T_RBRACE, "expected '}' to close procedure body");
-            } else {
-                stmt->as.function.body = parse_block(p, false);
-                expect_keyword(p, "done");
-            }
+            expect(p, T_LBRACE, "expected '{' before procedure body");
+            stmt->as.function.body = parse_block(p, false);
+            expect(p, T_RBRACE, "expected '}' to close procedure body");
         } else if (match_keyword(p, "attempt")) {
             stmt = new_stmt(S_TRY, start.line, start.column);
+            expect(p, T_LBRACE, "expected '{' after attempt");
             stmt->as.try_stmt.body = parse_block_mode(p, false, true);
+            expect(p, T_RBRACE, "expected '}' after attempt body");
             if (match_keyword(p, "rescue")) {
                 Token error_name = *peek(p);
                 if (!expect(p, T_NAME, "expected an exception variable after rescue")) {
@@ -630,29 +633,34 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
                     break;
                 }
                 stmt->as.try_stmt.name = error_name.text;
-                expect_keyword(p, "doit");
+                expect(p, T_LBRACE, "expected '{' after rescue variable");
                 stmt->as.try_stmt.handler = parse_block_mode(p, false, true);
+                expect(p, T_RBRACE, "expected '}' after rescue body");
             }
             if (match_keyword(p, "ensure")) {
-                expect_keyword(p, "doit");
+                expect(p, T_LBRACE, "expected '{' after ensure");
                 stmt->as.try_stmt.finally_body = parse_block(p, false);
+                expect(p, T_RBRACE, "expected '}' after ensure body");
             } else if (!stmt->as.try_stmt.handler) {
                 report_error_at(start.line, start.column, "attempt requires a rescue or ensure block");
             }
-            expect_keyword(p, "done");
         } else if (match_keyword(p, "when")) {
             stmt = new_stmt(S_IF, start.line, start.column);
             stmt->as.conditional.condition = parse_expression(p, 1);
-            expect_keyword(p, "doit");
-            stmt->as.conditional.yes = parse_block(p, true);
-            if (match_keyword(p, "else")) stmt->as.conditional.no = parse_block(p, false);
-            expect_keyword(p, "done");
+            expect(p, T_LBRACE, "expected '{' after when condition");
+            stmt->as.conditional.yes = parse_block(p, false);
+            expect(p, T_RBRACE, "expected '}' after when body");
+            if (match_keyword(p, "else")) {
+                expect(p, T_LBRACE, "expected '{' after else");
+                stmt->as.conditional.no = parse_block(p, false);
+                expect(p, T_RBRACE, "expected '}' after else body");
+            }
         } else if (match_keyword(p, "repeatwhile")) {
             stmt = new_stmt(S_WHILE, start.line, start.column);
             stmt->as.loop.condition = parse_expression(p, 1);
-            expect_keyword(p, "execute");
+            expect(p, T_LBRACE, "expected '{' after repeatwhile condition");
             stmt->as.loop.body = parse_block(p, false);
-            expect_keyword(p, "done");
+            expect(p, T_RBRACE, "expected '}' after repeatwhile body");
         } else if (match_keyword(p, "lpdo")) {
             stmt = new_stmt(S_LPDO, start.line, start.column);
             expect(p, T_LPAREN, "expected '(' after lpdo");
@@ -684,19 +692,36 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
                 report_error_at(peek(p)->line, peek(p)->column, "expected '+' or '-' after the lpdo loop variable");
             }
             expect(p, T_RPAREN, "expected ')' after lpdo header");
+            expect(p, T_LBRACE, "expected '{' after lpdo header");
             stmt->as.for_loop.body = parse_block(p, false);
-            expect_keyword(p, "done");
+            expect(p, T_RBRACE, "expected '}' after lpdo body");
         } else if (match_keyword(p, "yield")) {
             stmt = new_stmt(S_YIELD, start.line, start.column);
-            if (peek(p)->kind != T_SEMI && !keyword(p, "done") &&
-                !keyword(p, "else") && !keyword(p, "rescue") && !keyword(p, "ensure"))
+            if (peek(p)->kind != T_SEMI && peek(p)->kind != T_RBRACE && peek(p)->kind != T_EOF)
                 stmt->as.yielded = parse_expression(p, 1);
             else
                 report_error_at(start.line, start.column, "yield requires a value (use 'void' to yield no value)");
         } else if (match_keyword(p, "give")) {
             stmt = new_stmt(S_RETURN, start.line, start.column);
-            if (peek(p)->kind != T_SEMI && !keyword(p, "done") && peek(p)->kind != T_EOF)
+            if (peek(p)->kind != T_SEMI && peek(p)->kind != T_RBRACE && peek(p)->kind != T_EOF)
                 stmt->as.returned.value = parse_expression(p, 1);
+        } else if (match_keyword(p, "stat")) {
+            stmt = new_stmt(S_STAT, start.line, start.column);
+            stmt->as.expression = parse_expression(p, 1);
+        } else if (match_keyword(p, "oxy")) {
+            Token target = *peek(p);
+            if (!expect(p, T_NAME, "expected a label name after oxy")) break;
+            stmt = new_stmt(S_GOTO, start.line, start.column);
+            stmt->as.goto_name = target.text;
+        } else if (peek(p)->kind == T_NAME && p->at + 3 < p->count &&
+                   p->items[p->at + 1].kind == T_COLON &&
+                   p->items[p->at + 2].kind == T_MINUS &&
+                   p->items[p->at + 3].kind == T_LBRACE) {
+            Token label = *peek(p); p->at += 4;
+            stmt = new_stmt(S_LABEL, start.line, start.column);
+            stmt->as.label.name = label.text;
+            stmt->as.label.body = parse_block(p, false);
+            expect(p, T_RBRACE, "expected '}' after label body");
         } else if (match_keyword(p, "escape")) {
             stmt = new_stmt(S_BREAK, start.line, start.column);
         } else if (match_keyword(p, "writescrn")) {
@@ -776,7 +801,7 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             break;
         }
         if (stmt) { *tail = stmt; tail = &stmt->next; }
-        match(p, T_SEMI);
+        expect(p, T_SEMI, "expected ';' after statement");
         if (p->at == before) {
             report_error(peek(p)->line, "parser made no progress");
             if (check_only) {
@@ -802,6 +827,7 @@ static bool env_has_entry(Env *env, const char *name) {
     for (Env *scope = env; scope; scope = scope->parent) {
         if (strcmp(name, "ytdio") == 0 && scope->entry_ytdio) return true;
         if (strcmp(name, "ytderr") == 0 && scope->entry_ytderr) return true;
+        if (strcmp(name, "oxy") == 0 && scope->entry_oxy) return true;
     }
     return false;
 }
@@ -915,6 +941,16 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 if (!find_value(scope, s->as.memory.name))
                     define_value(scope, s->as.memory.name, nil_value());
                 break;
+            case S_STAT:
+                analyze_expression(s->as.expression, scope);
+                break;
+            case S_LABEL:
+                if (!env_has_entry(scope, "oxy")) report_error_at(s->line, s->column, "labels require !#entryuse <oxy.hly>");
+                analyze_statements(s->as.label.body, scope);
+                break;
+            case S_GOTO:
+                if (!env_has_entry(scope, "oxy")) report_error_at(s->line, s->column, "oxy jumps require !#entryuse <oxy.hly>");
+                break;
             case S_FUNCTION: {
                 Env *function_scope = new_env(scope);
                 for (size_t i = 0; i < s->as.function.count; ++i)
@@ -983,6 +1019,7 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                     bool already_enabled = env_has_entry(scope, name);
                     if (strcmp(name, "ytdio") == 0) scope->entry_ytdio = true;
                     if (strcmp(name, "ytderr") == 0) scope->entry_ytderr = true;
+                    if (strcmp(name, "oxy") == 0) scope->entry_oxy = true;
                     if (!already_enabled)
                         run_source(entry_source, name, scope);
                 }
@@ -1055,7 +1092,7 @@ static void write_value(FILE *out, Value value) {
     }
 }
 
-typedef struct { bool returned, broke; Value value; } Result;
+typedef struct { bool returned, broke; Value value; char *jump; } Result;
 static Value evaluate(Expr *expr, Env *env);
 static BytecodeProgram *compile_statement_bytecode(Stmt *statements);
 static Result execute_bytecode(BytecodeProgram *program, Env *env);
@@ -2083,6 +2120,7 @@ static Result execute(Stmt *stmt, Env *env) {
             } else if (run_source(source, name, env)) {
                 if (strcmp(name, "ytdio") == 0) env->entry_ytdio = true;
                 if (strcmp(name, "ytderr") == 0) env->entry_ytderr = true;
+                if (strcmp(name, "oxy") == 0) env->entry_oxy = true;
             }
             free(name);
             break;
@@ -2122,6 +2160,24 @@ static Result execute(Stmt *stmt, Env *env) {
             else failed = true;
             break;
         }
+        case S_STAT: {
+            double code = 0;
+            if (!number_value(evaluate(stmt->as.expression, env), &code, stmt->line)) break;
+            if (!isfinite(code) || floor(code) != code || code < 0 || code > 255) {
+                report_error_at(stmt->line, stmt->column, "stat requires an integer exit code from 0 to 255");
+                break;
+            }
+            requested_exit_status = (int)code;
+            break;
+        }
+        case S_LABEL:
+            if (!env_has_entry(env, "oxy")) report_error_at(stmt->line, stmt->column, "labels require !#entryuse <oxy.hly>");
+            else return execute_list(stmt->as.label.body, env);
+            break;
+        case S_GOTO:
+            if (!env_has_entry(env, "oxy")) report_error_at(stmt->line, stmt->column, "oxy jumps require !#entryuse <oxy.hly>");
+            else return (Result){ .jump = stmt->as.goto_name };
+            break;
         case S_FUNCTION: {
             Function *function = calloc(1, sizeof(*function));
             function->name = stmt->as.function.name; function->params = stmt->as.function.params;
@@ -2156,7 +2212,7 @@ static Result execute(Stmt *stmt, Env *env) {
                     exception_pending = true;
                     pending_exception = saved_exception;
                 }
-                if (final_result.returned || final_result.broke) prior = final_result;
+                if (final_result.returned || final_result.broke || final_result.jump) prior = final_result;
             }
             return prior;
         }
@@ -2166,7 +2222,7 @@ static Result execute(Stmt *stmt, Env *env) {
             while (truthy(evaluate(stmt->as.loop.condition, env)) && !failed && !exception_pending) {
                 if (++iterations > 1000000) { report_error_at(stmt->line, stmt->column, "loop iteration limit exceeded"); break; }
                 Result result = execute_list(stmt->as.loop.body, env);
-                if (result.returned) return result;
+                if (result.returned || result.jump) return result;
                 if (result.broke) break;
             }
             break;
@@ -2194,9 +2250,23 @@ static Result execute(Stmt *stmt, Env *env) {
 }
 
 static Result execute_list(Stmt *stmt, Env *env) {
-    for (; stmt && !failed && !exception_pending; stmt = stmt->next) {
-        Result result = execute(stmt, env);
+    Stmt *head = stmt;
+    for (Stmt *current = stmt; current && !failed && !exception_pending;) {
+        Result result = execute(current, env);
         if (result.returned || result.broke) return result;
+        if (result.jump) {
+            Stmt *target = NULL;
+            for (Stmt *candidate = head; candidate; candidate = candidate->next) {
+                if (candidate->kind == S_LABEL && strcmp(candidate->as.label.name, result.jump) == 0) {
+                    if (target) { report_error_at(candidate->line, candidate->column, "duplicate label in function"); return (Result){0}; }
+                    target = candidate;
+                }
+            }
+            if (!target) return result;
+            current = target;
+        } else {
+            current = current->next;
+        }
     }
     return (Result){0};
 }
@@ -2322,6 +2392,19 @@ static Result execute_bytecode(BytecodeProgram *program, Env *env) {
             case BC_EXEC_STMT: {
                 Result result = execute(instruction->statement, env);
                 if (result.returned || result.broke) return result;
+                if (result.jump) {
+                    size_t target = program->count;
+                    for (size_t i = 0; i < program->count; ++i) {
+                        Stmt *candidate = program->instructions[i].statement;
+                        if (candidate && candidate->kind == S_LABEL &&
+                            strcmp(candidate->as.label.name, result.jump) == 0) {
+                            if (target != program->count) { report_error_at(candidate->line, candidate->column, "duplicate label in function"); return (Result){0}; }
+                            target = i;
+                        }
+                    }
+                    if (target == program->count) { report_error_at(instruction->statement->line, instruction->statement->column, "undefined label in function"); return (Result){0}; }
+                    pc = target;
+                }
                 break;
             }
             case BC_JUMP:
@@ -2378,6 +2461,13 @@ static void collect_statement_ids(Stmt *stmt, Stmt **statements, size_t statemen
                 break;
             case S_MEMORY:
                 collect_expression_ids(stmt->as.memory.size, expressions, expression_capacity);
+                break;
+            case S_LABEL:
+                collect_statement_ids(stmt->as.label.body, statements, statement_capacity,
+                                      expressions, expression_capacity);
+                break;
+            case S_STAT:
+                collect_expression_ids(stmt->as.expression, expressions, expression_capacity);
                 break;
             case S_FUNCTION:
                 collect_statement_ids(stmt->as.function.body, statements, statement_capacity,
@@ -2553,6 +2643,16 @@ static bool run_source(const char *source, const char *path, Env *env) {
     tokenize(&parser, source);
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
     if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
+    if ((!failed || check_only) && program) {
+        for (Stmt *top = program; top; top = top->next) {
+            if (top->kind != S_FUNCTION && top->kind != S_ENTRYUSE && top->kind != S_IMPORT &&
+                top->kind != S_EXPORT && top->kind != S_INCLUDE && top->kind != S_EMBEDDED_INCLUDE &&
+                top->kind != S_ADEQUIT && top->kind != S_STAT) {
+                report_error_at(top->line, top->column, "executable statements must be inside a dodef or voidfunc function");
+                break;
+            }
+        }
+    }
     if (check_only && program) analyze_statements(program, env);
     if (!check_only && !failed) {
         BytecodeProgram *bytecode = compile_statement_bytecode(program);
@@ -2577,6 +2677,7 @@ int y_program_run_sources(const char *const *sources, const char *const *paths,
                           size_t count, size_t entry_index) {
     Env *globals = new_env(NULL);
     failed = false;
+    requested_exit_status = 0;
     exception_pending = false;
     pending_exception = nil_value();
     check_only = false;
@@ -2595,7 +2696,7 @@ int y_program_run_sources(const char *const *sources, const char *const *paths,
                    paths[entry_index] ? paths[entry_index] : "<compiled>", globals);
         auto_entry_enabled = false;
     }
-    return failed ? 1 : 0;
+    return failed ? 1 : requested_exit_status;
 }
 
 int y_program_check_sources(const char *const *sources, const char *const *paths,
@@ -2606,6 +2707,7 @@ int y_program_check_sources(const char *const *sources, const char *const *paths
     }
     Env *globals = new_env(NULL);
     failed = false;
+    requested_exit_status = 0;
     exception_pending = false;
     pending_exception = nil_value();
     check_only = true;

@@ -7,21 +7,23 @@ errors="$(mktemp)"
 bad_file="$(mktemp --suffix=.ybc)"
 trap 'rm -f "$source_file" "$bytecode_file" "$output" "$errors" "$bad_file"' EXIT
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>
-stash total = 0
-lpdo(!#integ i == 1; i <= 5; i+)
-    total = total + i
-done
-define describe(value)
-    when value > 10 doit
-        give "large"
-    else
-        give "small"
-    done
-done
-writescrn >^ total
-writescrn >^ describe(total)
-writescrn >^ 2 ** 3 ** 2
+!#entryuse <ytdio.hly>;
+dodef main() {
+stash total = 0;
+lpdo(!#integ i == 1; i <= 5; i+) {
+    total = total + i;
+};
+define describe(value) {
+    when value > 10 {
+        give "large";
+    } else {
+        give "small";
+    };
+};
+writescrn >^ total;
+writescrn >^ describe(total);
+writescrn >^ 2 ** 3 ** 2;
+};
 EOF
 ./ylang --compile-bytecode "$source_file" -o "$bytecode_file"
 ./ylang "$bytecode_file" >"$output" 2>"$errors"

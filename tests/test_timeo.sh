@@ -21,7 +21,7 @@ if ! grep -qx "timeo-ok" "$output"; then
     exit 1
 fi
 
-printf 'timeo(-0.1)\n' > "$bad_source"
+printf 'dodef main() { timeo(-0.1); };\n' > "$bad_source"
 if ./ylang "$bad_source" > /dev/null 2>"$output"; then
     echo "FAIL: timeo accepted a negative duration"
     exit 1
@@ -32,7 +32,7 @@ if ! grep -q "timeo duration must be a finite, non-negative number" "$output"; t
     exit 1
 fi
 
-printf 'timeo("0.1")\n' > "$bad_source"
+printf 'dodef main() { timeo("0.1"); };\n' > "$bad_source"
 if ./ylang "$bad_source" > /dev/null 2>"$output"; then
     echo "FAIL: timeo accepted a string duration"
     exit 1
