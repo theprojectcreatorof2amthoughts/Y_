@@ -1012,6 +1012,8 @@ static void analyze_expression(Expr *expr, Env *scope) {
                     report_error_at(expr->line, expr->column, "!#inptype requires !#entryuse <ytdio.hly>");
                 if (strcmp(name, "writescrn") == 0 && !env_has_entry(scope, "ytdio"))
                     report_error_at(expr->line, expr->column, "writescrn requires !#entryuse <ytdio.hly>");
+                if (strcmp(name, "y_console_write") == 0 && !env_has_entry(scope, "ytdio"))
+                    report_error_at(expr->line, expr->column, "y_console_write requires !#entryuse <ytdio.hly>");
                 if (strcmp(name, "writescrn") != 0 && !is_builtin_name(name) && !find_value(scope, name)) {
                     char message[256];
                     snprintf(message, sizeof(message), "call to undefined function '%s'", name);
@@ -1346,7 +1348,9 @@ static Value call_function(Expr *expr, Env *env) {
                 }
             }
         } else if (strcmp(name, "y_console_write") == 0) {
-            if (expr->as.call.count != 1) {
+            if (!env_has_entry(env, "ytdio")) {
+                report_error_at(expr->line, expr->column, "y_console_write requires !#entryuse <ytdio.hly>");
+            } else if (expr->as.call.count != 1) {
                 report_error_at(expr->line, expr->column, "y_console_write expects exactly one value");
             } else {
                 write_value(stdout, args[0]);
