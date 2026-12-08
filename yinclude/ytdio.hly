@@ -1,6 +1,11 @@
 $# Y_ standard entry package: console input and output.
-$# The compiler activates writescrn and !#inptype when this entry is loaded.
-$# The low-level operations are implemented by the Y_ runtime.
+$# This package owns the writescrn language procedure. The runtime exposes
+$# y_console_write only as a low-level console primitive.
+
+define writescrn(value)
+    give y_console_write(value)
+done
+
 
 define ytdio_print(value)
     writescrn >^ value
