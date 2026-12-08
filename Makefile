@@ -1,5 +1,8 @@
 CC ?= cc
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic
+PREFIX ?= /usr
+BINDIR ?= $(PREFIX)/bin
+Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
 
 .PHONY: all clean libraries FORCE test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
 
@@ -25,6 +28,11 @@ gyy: compiler/gyy.c src/y_.c src/y_.h src/memory.c src/memory.h src/file_io.c sr
 
 ylang: src/main.c src/y_.c src/memory.c src/file_io.c src/y_.h src/memory.h src/file_io.h src/embedded_libraries.h $(EMBEDDED_SOURCE)
 	$(CC) $(CFLAGS) -Isrc -o $@ src/main.c src/y_.c src/memory.c src/file_io.c $(EMBEDDED_SOURCE) -lm
+
+install: all
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(Y_INCLUDE_DIR)
+	install -m 755 ylang gyy $(DESTDIR)$(BINDIR)/
+	find yinclude -type f -name '*.hly' -exec install -m 644 {} $(DESTDIR)$(Y_INCLUDE_DIR)/ \;
 
 clean:
 	rm -f ylang y_ gyy $(EMBEDDER) $(EMBEDDED_SOURCE)
