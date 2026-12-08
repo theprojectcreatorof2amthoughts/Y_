@@ -18,6 +18,7 @@ stash !${score-level@v2} = 96
 ## Functions and control flow
 
 ```y_
+!#entryuse <ytdio.hly>
 define classify(score)
     when score >= 90 doit
         give "excellent"
@@ -40,6 +41,7 @@ done
 Use `!#integ` for finite whole-number variables and `!#decim` for finite numeric variables. Both declarations use `==` for their initial value. Assignments continue to enforce the declared type.
 
 ```y_
+!#entryuse <ytdio.hly>
 !#integ r == 8
 lpdo(!#integ t == 4; t < r; t+)
     writescrn >^ t
@@ -53,6 +55,7 @@ done
 Use `attempt` with an optional `rescue name doit` handler and optional `ensure doit` cleanup block. At least one of `rescue` or `ensure` is required. `raise(value)` throws any Y_ value; the nearest enclosing rescue receives it in the named variable. An uncaught exception is reported and makes the program fail. The ensure block runs whether the attempt succeeds, is rescued, or propagates an exception.
 
 ```y_
+!#entryuse <ytdio.hly>
 attempt
     raise("something went wrong")
 rescue problem doit
@@ -67,6 +70,7 @@ done
 Create a resumable procedure instance with `coroutine(procedure, arguments...)`. The procedure starts on the first `resume(generator)` call. Each `yield value` suspends it and returns that value to the caller; the next resume continues after the yield. `give value` finishes the coroutine and returns its final value from that resume. `coroutinedone(generator)` checks completion, and `iscoroutine(value)` checks the value type. Coroutine execution preserves local variables and supports yields inside `when`, `repeatwhile`, and `lpdo` blocks.
 
 ```y_
+!#entryuse <ytdio.hly>
 define count_from(start)
     stash current = start
     yield current
@@ -155,6 +159,7 @@ An **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` progra
 Import a `.ysrc` module with `import "path.ysrc" as alias`. Each imported module runs in its own environment; its private variables are not added to the importing program. A module exposes only names listed with `export name`. The imported module value is a table, so use `tableget(module, "name")` to retrieve an export and call exported procedures normally. Module paths are resolved relative to the process working directory.
 
 ```y_
+!#entryuse <ytdio.hly>
 import "math_tools.ysrc" as math_tools
 stash answer = tableget(math_tools, "add")(20, 22)
 writescrn >^ answer
@@ -177,6 +182,7 @@ Only `add` is visible through the imported module table; `private_value` remains
 Use `!#inptype("prompt")` (or `!#inptype "prompt"`) as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Both forms require `!#entryuse <ytdio.hly>`. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
 
 ```y_
+!#entryuse <ytdio.hly>
 stash username = !#inptype("")
 writescrn >^ "Hello, /:username:/"
 ```
