@@ -778,6 +778,8 @@ static Stmt *parse_block(Parser *p, bool stop_at_else) {
 
 static Env *new_env(Env *parent) { Env *env = calloc(1, sizeof(*env)); if (!env) exit(2); env->parent = parent; return env; }
 
+static bool run_source(const char *source, const char *path, Env *env);
+
 static bool env_has_entry(Env *env, const char *name) {
     for (Env *scope = env; scope; scope = scope->parent) {
         if (strcmp(name, "ytdio") == 0 && scope->entry_ytdio) return true;
