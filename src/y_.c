@@ -562,7 +562,7 @@ static void synchronize_parser(Parser *p) {
     while (peek(p)->kind != T_EOF) {
         if (match(p, T_SEMI)) return;
         if (peek(p)->kind == T_RBRACE || keyword(p, "done") || keyword(p, "else")) return;
-        if (keyword(p, "stash") || keyword(p, "define") || keyword(p, "when") ||
+        if (keyword(p, "stash") || keyword(p, "define") || keyword(p, "voidfunc") || keyword(p, "when") ||
             keyword(p, "repeatwhile") || keyword(p, "give") || keyword(p, "escape") ||
             keyword(p, "writescrn") || keyword(p, "errstate") || keyword(p, "memdesig"))
             return;
@@ -593,7 +593,7 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             Token name = *previous(p);
             stmt = new_stmt(S_LOCAL, start.line, start.column); stmt->as.variable.name = name.text;
             if (match(p, T_ASSIGN)) stmt->as.variable.value = parse_expression(p, 1);
-        } else if (match_keyword(p, "define") || match_keyword(p, "dodef")) {
+        } else if (match_keyword(p, "define") || match_keyword(p, "dodef") || match_keyword(p, "voidfunc")) {
             Token name = *peek(p);
             if (!expect(p, T_NAME, "expected a procedure name")) {
                 if (check_only) { synchronize_parser(p); continue; }
