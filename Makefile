@@ -7,7 +7,7 @@ Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
 Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
 Y_RUNTIME_INCLUDE_DIR ?= $(PREFIX)/include/y_
 
-.PHONY: all clean libraries runtime FORCE test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
+.PHONY: all clean libraries runtime FORCE test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse test-voidfunc install
 
 LIBRARY_FILES := $(shell find . -type f -name '*.hly' -not -path './.git/*' -not -path './build/*' | LC_ALL=C sort)
 EMBEDDER := build/embed_hly
@@ -95,6 +95,9 @@ test-bytecode-format: ylang
 
 test-entryuse: ylang gyy
 	sh tests/test_entryuse.sh
+
+test-voidfunc: ylang gyy
+	sh tests/test_voidfunc.sh
 
 test-install: all
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
