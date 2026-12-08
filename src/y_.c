@@ -2721,7 +2721,11 @@ static int load_bytecode_file(const char *path) {
         fprintf(stderr, "%s: error: malformed YBC instruction stream\n", path);
         failed = true;
     }
-    if (!failed) (void)execute_bytecode(program, new_env(NULL));
+    if (!failed) {
+        Env *globals = new_env(NULL);
+        (void)execute_bytecode(program, globals);
+        if (!failed && !exception_pending) run_auto_entry(globals);
+    }
     if (exception_pending && !failed) {
         fputs("uncaught exception: ", stderr);
         write_value(stderr, pending_exception);
