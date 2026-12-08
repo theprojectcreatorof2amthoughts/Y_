@@ -62,7 +62,7 @@ typedef struct Value {
 } Value;
 struct Collection { bool table; Value *items; char **keys; size_t count, capacity; };
 
-struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; BytecodeProgram *bytecode; };
+struct Function { char *name; char **params; size_t param_count; Stmt *body; Env *closure; BytecodeProgram *bytecode; bool auto_entry; };
 struct Env {
     char **names; Value *values; unsigned char *number_types;
     size_t count, capacity; Env *parent;
@@ -113,7 +113,7 @@ struct Stmt {
         char *export_name;
         char *embedded_library;
         char *entry_library;
-        struct { char *name; char **params; size_t count; Stmt *body; } function;
+        struct { char *name; char **params; size_t count; Stmt *body; bool auto_entry; } function;
         struct { Expr *value; } returned;
         struct { Expr *condition; Stmt *yes, *no; } conditional;
         struct { Expr *condition; Stmt *body; } loop;
@@ -129,6 +129,7 @@ static bool failed;
 static bool exception_pending;
 static Value pending_exception;
 static bool check_only;
+static bool auto_entry_enabled;
 static const char *active_path = "<input>";
 static const char *active_source;
 
@@ -594,12 +595,14 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             stmt = new_stmt(S_LOCAL, start.line, start.column); stmt->as.variable.name = name.text;
             if (match(p, T_ASSIGN)) stmt->as.variable.value = parse_expression(p, 1);
         } else if (match_keyword(p, "define") || match_keyword(p, "dodef") || match_keyword(p, "voidfunc")) {
+            Token declaration = *previous(p);
             Token name = *peek(p);
             if (!expect(p, T_NAME, "expected a procedure name")) {
                 if (check_only) { synchronize_parser(p); continue; }
                 break;
             }
             stmt = new_stmt(S_FUNCTION, start.line, start.column); stmt->as.function.name = name.text;
+            stmt->as.function.auto_entry = strcmp(declaration.text, "define") != 0;
             expect(p, T_LPAREN, "expected '(' after procedure name");
             if (!match(p, T_RPAREN)) {
                 do {
@@ -2123,6 +2126,7 @@ static Result execute(Stmt *stmt, Env *env) {
             Function *function = calloc(1, sizeof(*function));
             function->name = stmt->as.function.name; function->params = stmt->as.function.params;
             function->param_count = stmt->as.function.count; function->body = stmt->as.function.body; function->closure = env;
+            function->auto_entry = stmt->as.function.auto_entry;
             function->bytecode = compile_statement_bytecode(function->body);
             Value value = { .kind = V_FUNCTION, .as.function = function };
             define_value(env, function->name, value); break;
@@ -2523,6 +2527,16 @@ static Value resume_coroutine(Coroutine *coroutine, int line) {
 }
 
 static unsigned source_depth;static unsigned source_depth;
+static void run_auto_entry(Env *env) {
+    Value *entry = find_value(env, "main");
+    if (!entry || entry->kind != V_FUNCTION || !entry->as.function->auto_entry || failed || exception_pending)
+        return;
+    Expr callee = { .kind = E_VARIABLE, .as.name = "main" };
+    Expr invocation = { .kind = E_CALL, .line = 1, .column = 1 };
+    invocation.as.call.callee = &callee;
+    (void)call_function(&invocation, env);
+}
+
 static bool run_source(const char *source, const char *path, Env *env) {
     if (source_depth >= 64) {
         report_error(1, "source import depth limit exceeded");
@@ -2543,6 +2557,8 @@ static bool run_source(const char *source, const char *path, Env *env) {
     if (!check_only && !failed) {
         BytecodeProgram *bytecode = compile_statement_bytecode(program);
         (void)execute_bytecode(bytecode, env);
+        if (auto_entry_enabled && source_depth == 1 && !failed && !exception_pending)
+            run_auto_entry(env);
     }
     if (!check_only && source_depth == 1 && exception_pending) {
         fputs("uncaught exception: ", stderr);
@@ -2573,9 +2589,12 @@ int y_program_run_sources(const char *const *sources, const char *const *paths,
         if (i != entry_index)
             run_source(sources[i], paths[i] ? paths[i] : "<module>", globals);
     }
-    if (!failed)
+    if (!failed) {
+        auto_entry_enabled = true;
         run_source(sources[entry_index],
                    paths[entry_index] ? paths[entry_index] : "<compiled>", globals);
+        auto_entry_enabled = false;
+    }
     return failed ? 1 : 0;
 }
 
