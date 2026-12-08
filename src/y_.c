@@ -690,9 +690,17 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
         } else if (match_keyword(p, "escape")) {
             stmt = new_stmt(S_BREAK, start.line, start.column);
         } else if (match_keyword(p, "writescrn")) {
-            stmt = new_stmt(S_OUTPUT, start.line, start.column);
+            stmt = new_stmt(S_EXPR, start.line, start.column);
+            Expr *call = new_expr(E_CALL, start.line, start.column);
+            Expr *callee = new_expr(E_VARIABLE, start.line, start.column);
+            callee->as.name = copy_range("writescrn", 9);
+            call->as.call.callee = callee;
             expect(p, T_OUTPUT, "expected >^ after writescrn");
-            stmt->as.expression = parse_expression(p, 1);
+            call->as.call.args = malloc(sizeof(*call->as.call.args));
+            if (!call->as.call.args) { fputs("out of memory\\n", stderr); exit(2); }
+            call->as.call.args[0] = parse_expression(p, 1);
+            call->as.call.count = 1;
+            stmt->as.expression = call;
         } else if (match_keyword(p, "errstate")) {
             stmt = new_stmt(S_ERROR_OUTPUT, start.line, start.column);
             expect(p, T_ERROR_OUTPUT, "expected <^ after errstate");
@@ -848,7 +856,7 @@ static void define_value(Env *env, const char *name, Value value) {
 static bool is_builtin_name(const char *name) {
     static const char *const names[] = {
         "list","listget","listset","listpush","listpop","array","arrayget","arrayset","isarray","table","tableget","tableset","tablehas","tablekeys","islist","istable",
-        "memread","memwrite","tostring","input","type","tonumber","length",
+        "memread","memwrite","tostring","input","y_console_write","type","tonumber","length",
         "abs","sqrt","floor","ceil","round","pow","min","max","sin","cos",
         "tan","log","exp","sign","isnumber","isstring","isboolean","isvoid",
         "upper","lower","contains","startswith","endswith","substring","replace",
@@ -1007,7 +1015,9 @@ static void analyze_expression(Expr *expr, Env *scope) {
                 const char *name = expr->as.call.callee->as.name;
                 if (strcmp(name, "input") == 0 && !env_has_entry(scope, "ytdio"))
                     report_error_at(expr->line, expr->column, "!#inptype requires !#entryuse <ytdio.hly>");
-                if (!is_builtin_name(name) && !find_value(scope, name)) {
+                if (strcmp(name, "writescrn") == 0 && !env_has_entry(scope, "ytdio"))
+                    report_error_at(expr->line, expr->column, "writescrn requires !#entryuse <ytdio.hly>");
+                if (strcmp(name, "writescrn") != 0 && !is_builtin_name(name) && !find_value(scope, name)) {
                     char message[256];
                     snprintf(message, sizeof(message), "call to undefined function '%s'", name);
                     report_error_at(expr->line, expr->column, message);
@@ -1106,7 +1116,7 @@ static Value call_function(Expr *expr, Env *env) {
                   strcmp(name, "tableget") == 0 || strcmp(name, "tableset") == 0 ||
                   strcmp(name, "tablehas") == 0 || strcmp(name, "tablekeys") == 0 ||
                   strcmp(name, "islist") == 0 || strcmp(name, "istable") == 0 ||
-                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0 || strcmp(name, "coroutine") == 0 ||
+                  strcmp(name, "memread") == 0 || strcmp(name, "memwrite") == 0 || strcmp(name, "tostring") == 0 || strcmp(name, "input") == 0 || strcmp(name, "y_console_write") == 0 || strcmp(name, "type") == 0 || strcmp(name, "tonumber") == 0 || strcmp(name, "length") == 0 || strcmp(name, "abs") == 0 || strcmp(name, "sqrt") == 0 || strcmp(name, "floor") == 0 || strcmp(name, "ceil") == 0 || strcmp(name, "round") == 0 || strcmp(name, "pow") == 0 || strcmp(name, "min") == 0 || strcmp(name, "max") == 0 || strcmp(name, "sin") == 0 || strcmp(name, "cos") == 0 || strcmp(name, "tan") == 0 || strcmp(name, "log") == 0 || strcmp(name, "exp") == 0 || strcmp(name, "sign") == 0 || strcmp(name, "isnumber") == 0 || strcmp(name, "isstring") == 0 || strcmp(name, "isboolean") == 0 || strcmp(name, "isvoid") == 0 || strcmp(name, "upper") == 0 || strcmp(name, "lower") == 0 || strcmp(name, "contains") == 0 || strcmp(name, "startswith") == 0 || strcmp(name, "endswith") == 0 || strcmp(name, "substring") == 0 || strcmp(name, "replace") == 0 || strcmp(name, "repeat") == 0 || strcmp(name, "reverse") == 0 || strcmp(name, "charat") == 0 || strcmp(name, "isfinite") == 0 || strcmp(name, "isnan") == 0 || strcmp(name, "hypot") == 0 || strcmp(name, "atan2") == 0 || strcmp(name, "radians") == 0 || strcmp(name, "degrees") == 0 || strcmp(name, "sum") == 0 || strcmp(name, "average") == 0 || strcmp(name, "clamp") == 0 || strcmp(name, "lerp") == 0 || strcmp(name, "timeo") == 0 || strcmp(name, "readfile") == 0 || strcmp(name, "writefile") == 0 || strcmp(name, "appendfile") == 0 || strcmp(name, "fileexists") == 0 || strcmp(name, "raise") == 0 || strcmp(name, "coroutine") == 0 ||
                   strcmp(name, "resume") == 0 || strcmp(name, "iscoroutine") == 0 ||
                   strcmp(name, "coroutinedone") == 0;
     }
@@ -1339,6 +1349,16 @@ static Value call_function(Expr *expr, Env *env) {
 #endif
                     if (!failed) { free(args); return nil_value(); }
                 }
+            }
+        } else if (strcmp(name, "y_console_write") == 0) {
+            if (expr->as.call.count != 1) {
+                report_error_at(expr->line, expr->column, "y_console_write expects exactly one value");
+            } else {
+                write_value(stdout, args[0]);
+                fputc('\\n', stdout);
+                fflush(stdout);
+                free(args);
+                return nil_value();
             }
         } else if (strcmp(name, "input") == 0) {
             if (!env_has_entry(env, "ytdio"))
