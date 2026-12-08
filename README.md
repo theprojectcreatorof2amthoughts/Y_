@@ -30,7 +30,7 @@ sudo make install
 
 Run `./ylang` without a file to start the interactive prompt. No third-party libraries are required.
 
-The interpreter executable is named `ylang`. Y_ source files use `.ysrc`; `gyy --module` produces native runtime modules with the `.ysrm` extension. `gyy` compiles Y_ source files (`.ysrc`) into native executables with Clang and the bundled Y_ runtime. It also accepts textual LLVM IR (`.ll`), because it uses LLVM in the first version. For more information, See [the readme for the compiler and guidelines](https://github.com/theprojectcreatorof2amthoughts/Y_#guides-and-notes).
+The interpreter executable is named `ylang`. `make install` installs `ylang` and `gyy` under `/usr/bin`, entry packages under `/usr/yinclude`, the static runtime archive under `/usr/ylib/runtime/libyruntime.a`, and the runtime header under `/usr/include/y_`. `Y_RUNTIME_ARCHIVE` and `Y_RUNTIME_INCLUDE_DIR` can override the installed runtime paths when invoking `gyy`. Y_ source files use `.ysrc`; `gyy --module` produces native runtime modules with the `.ysrm` extension. `gyy` compiles Y_ source files (`.ysrc`) into native executables with Clang and the bundled Y_ runtime. It also accepts textual LLVM IR (`.ll`), because it uses LLVM in the first version. For more information, See [the readme for the compiler and guidelines](https://github.com/theprojectcreatorof2amthoughts/Y_#guides-and-notes).
 
 ## Language
 
