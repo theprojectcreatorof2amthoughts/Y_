@@ -42,6 +42,8 @@ jobs:
         run: make test-entryuse
       - name: Test voidfunc declarations
         run: make test-voidfunc
+      - name: Test automatic main entry behavior
+        run: make test-auto-main
       - name: Test system include and runtime installation
         run: make test-install
       - name: Check and compile a Y_ program

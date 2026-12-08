@@ -19,7 +19,6 @@ voidfunc main() {
     greet("Y_")
 }
 
-main()
 stash result = greet("again")
 writescrn >^ type(result)
 EOF
@@ -28,7 +27,7 @@ EOF
 ./gyy "$source_file" -o "$executable"
 "$executable" >"$output" 2>"$errors"
 
-expected="$(printf 'Hello, Y_\nHello, again\nvoid')"
+expected="$(printf 'Hello, again\nvoid\nHello, Y_')"
 if [ "$(cat "$output")" != "$expected" ]; then
     cat "$output"
     cat "$errors" >&2
@@ -36,4 +35,4 @@ if [ "$(cat "$output")" != "$expected" ]; then
     exit 1
 fi
 
-echo "PASS: voidfunc declarations, brace bodies, and $# comments"
+echo "PASS: automatic voidfunc main, voidfunc calls, brace bodies, and $# comments"
