@@ -88,6 +88,18 @@ static const char *find_runtime_archive(void) {
     return NULL;
 }
 static char *find_runtime_include(void) {
+    const char *override = getenv("Y_RUNTIME_INCLUDE_DIR");
+    if (override && *override) {
+        size_t n = strlen(override) + sizeof("/y_.h");
+        char *header = malloc(n);
+        if (!header) return NULL;
+        snprintf(header, n, "%s/y_.h", override);
+        FILE *file = fopen(header, "rb");
+        free(header);
+        if (!file) return NULL;
+        fclose(file);
+        return dupstr(override);
+    }
     size_t length = strlen(GY_Y_PROJECT_ROOT) + sizeof("/src");
     char *local = malloc(length);
     if (!local) return NULL;
@@ -106,17 +118,10 @@ static char *find_runtime_include(void) {
         return local;
     }
     free(local);
-    const char *system_dir = getenv("Y_RUNTIME_INCLUDE_DIR");
-    if (!system_dir || !*system_dir) system_dir = GY_Y_SYSTEM_INCLUDE_DIR;
-    size_t system_header_length = strlen(system_dir) + sizeof("/y_.h");
-    char *system_header = malloc(system_header_length);
-    if (!system_header) return NULL;
-    snprintf(system_header, system_header_length, "%s/y_.h", system_dir);
-    file = fopen(system_header, "rb");
-    free(system_header);
+    file = fopen(GY_Y_SYSTEM_INCLUDE_DIR "/y_.h", "rb");
     if (!file) return NULL;
     fclose(file);
-    return dupstr(system_dir);
+    return dupstr(GY_Y_SYSTEM_INCLUDE_DIR);
 }
 static int write_c_string(FILE*f,const char*s) {
     if(fputc('"',f)==EOF)return 0;
