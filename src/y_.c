@@ -317,7 +317,7 @@ static void tokenize(Parser *parser, const char *source) {
                 continue;
             }
             if (directive_length != 6 || strncmp(start, "inclib", 6) != 0) {
-                report_error(line, "unknown directive; expected !#integ, !#decim, !#libinc, !#adeq, or !#inclib");
+                report_error(line, "unknown directive; expected !#integ, !#decim, !#libinc, !#adeq, !#entryuse, or !#inclib");
                 break;
             }
             while (*cursor == ' ' || *cursor == '\t') ++cursor;
@@ -464,7 +464,7 @@ static Expr *parse_primary(Parser *p) {
             expect(p, T_RPAREN, "expected ')' after !#inptype prompt");
         } else {
             call->as.call.args = malloc(sizeof(*call->as.call.args));
-            if (!call->as.call.args) { fputs("out of memory\\n", stderr); exit(2); }
+            if (!call->as.call.args) { fputs("out of memory\n", stderr); exit(2); }
             call->as.call.args[0] = parse_expression(p, 1);
             call->as.call.count = 1;
         }
@@ -790,7 +790,7 @@ static char *entry_basename(const char *path) {
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
 #ifdef _WIN32
-    const char *windows_base = strrchr(base, '\\\\');
+    const char *windows_base = strrchr(base, '\\');
     if (windows_base) base = windows_base + 1;
 #endif
     size_t length = strlen(base);
