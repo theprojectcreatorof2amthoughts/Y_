@@ -40,7 +40,7 @@ if ./ylang "$source_file" > /dev/null 2>"$errors"; then
 fi
 grep -q '!#integ requires a finite whole number' "$errors"
 
-printf '%s\n' 'dodef main() { !#decim invalid == "2.5"; }; > "$source_file"
+printf '%s\n' 'dodef main() { !#decim invalid == "2.5"; };' > "$source_file"
 if ./ylang "$source_file" > /dev/null 2>"$errors"; then
     echo "FAIL: !#decim accepted a string initializer" >&2
     exit 1
