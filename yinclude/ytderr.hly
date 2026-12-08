@@ -1,0 +1,24 @@
+$# Y_ standard entry package: diagnostic output.
+$# The compiler activates errstate <^ when this entry is loaded.
+$# The low-level operation is implemented by the Y_ runtime.
+
+define ytderr_print(value)
+    errstate <^ value
+    give value
+done
+
+define ytderr_print_context(context, message)
+    errstate <^ tostring(context) .. ": " .. tostring(message)
+    give void
+done
+
+define ytderr_print_hint(message, hint)
+    errstate <^ tostring(message)
+    errstate <^ "Hint: " .. tostring(hint)
+    give void
+done
+
+define ytderr_print_code(code, message)
+    errstate <^ "[" .. tostring(code) .. "] " .. tostring(message)
+    give void
+done
