@@ -1,17 +1,22 @@
 CC ?= cc
+AR ?= ar
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic
 PREFIX ?= /usr
 BINDIR ?= $(PREFIX)/bin
 Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
+Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
 
-.PHONY: all clean libraries FORCE test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
+.PHONY: all clean libraries runtime FORCE test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
 
 LIBRARY_FILES := $(shell find . -type f -name '*.hly' -not -path './.git/*' -not -path './build/*' | LC_ALL=C sort)
 EMBEDDER := build/embed_hly
 EMBEDDED_SOURCE := build/embedded_libraries.c
+RUNTIME_OBJECTS := build/y_runtime.o build/memory.o build/file_io.o build/embedded_libraries.o
+RUNTIME_ARCHIVE := build/libyruntime.a
 
 all: ylang gyy
 libraries: $(EMBEDDED_SOURCE)
+runtime: $(RUNTIME_ARCHIVE)
 FORCE:
 
 $(EMBEDDER): tools/embed_hly.c
@@ -22,20 +27,39 @@ $(EMBEDDED_SOURCE): FORCE $(EMBEDDER) src/embedded_libraries.h
 	$(EMBEDDER) $@.tmp $(LIBRARY_FILES)
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
-gyy: compiler/gyy.c src/y_.c src/y_.h src/memory.c src/memory.h src/file_io.c src/file_io.h $(EMBEDDED_SOURCE)
+build/y_runtime.o: src/y_.c src/y_.h src/memory.h src/file_io.h src/embedded_libraries.h
 	mkdir -p build
-	$(CC) $(CFLAGS) -Isrc -DGY_Y_PROJECT_ROOT='"$(CURDIR)"' -DGY_Y_EMBEDDED_SOURCE='"$(CURDIR)/$(EMBEDDED_SOURCE)"' -o $@ compiler/gyy.c src/y_.c src/memory.c src/file_io.c $(EMBEDDED_SOURCE) -lm
+	$(CC) $(CFLAGS) -fPIC -Isrc -c src/y_.c -o $@
 
-ylang: src/main.c src/y_.c src/memory.c src/file_io.c src/y_.h src/memory.h src/file_io.h src/embedded_libraries.h $(EMBEDDED_SOURCE)
-	$(CC) $(CFLAGS) -Isrc -o $@ src/main.c src/y_.c src/memory.c src/file_io.c $(EMBEDDED_SOURCE) -lm
+build/memory.o: src/memory.c src/memory.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -fPIC -Isrc -c src/memory.c -o $@
+
+build/file_io.o: src/file_io.c src/file_io.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -fPIC -Isrc -c src/file_io.c -o $@
+
+build/embedded_libraries.o: $(EMBEDDED_SOURCE) src/embedded_libraries.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -fPIC -Isrc -c $(EMBEDDED_SOURCE) -o $@
+
+$(RUNTIME_ARCHIVE): $(RUNTIME_OBJECTS)
+	$(AR) rcs $@ $(RUNTIME_OBJECTS)
+
+gyy: compiler/gyy.c src/y_.h $(RUNTIME_ARCHIVE)
+	$(CC) $(CFLAGS) -Isrc -DGY_Y_PROJECT_ROOT='"$(CURDIR)"' -DGY_Y_RUNTIME_ARCHIVE='"$(CURDIR)/$(RUNTIME_ARCHIVE)"' -o $@ compiler/gyy.c
+
+ylang: src/main.c src/y_.h $(RUNTIME_ARCHIVE)
+	$(CC) $(CFLAGS) -Isrc -o $@ src/main.c $(RUNTIME_ARCHIVE) -lm
 
 install: all
-	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(Y_INCLUDE_DIR)
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(Y_INCLUDE_DIR) $(DESTDIR)$(Y_RUNTIME_DIR)
 	install -m 755 ylang gyy $(DESTDIR)$(BINDIR)/
+	install -m 644 $(RUNTIME_ARCHIVE) $(DESTDIR)$(Y_RUNTIME_DIR)/libyruntime.a
 	find yinclude -type f -name '*.hly' -exec install -m 644 {} $(DESTDIR)$(Y_INCLUDE_DIR)/ \;
 
 clean:
-	rm -f ylang y_ gyy $(EMBEDDER) $(EMBEDDED_SOURCE)
+	rm -f ylang y_ gyy $(EMBEDDER) $(EMBEDDED_SOURCE) $(RUNTIME_OBJECTS) $(RUNTIME_ARCHIVE)
 
 test-diagnostics: gyy
 	sh tests/test_multi_error.sh
