@@ -111,11 +111,12 @@ test-install: all
 		test -x "$$tmp$(BINDIR)/ylang"; \
 		test -x "$$tmp$(BINDIR)/gyy"; \
 		test -f "$$tmp$(Y_INCLUDE_DIR)/ytdio.hly"; \
-		test -f "$$tmp$(Y_INCLUDE_DIR)/ytderr.hly"; \
+		test -f "$tmp$(Y_INCLUDE_DIR)/ytderr.hly"; \
+		test -f "$tmp$(Y_INCLUDE_DIR)/oxy.hly"; \
 		test -f "$$tmp$(Y_RUNTIME_DIR)/libyruntime.a"; \
 		test -f "$$tmp$(Y_RUNTIME_INCLUDE_DIR)/y_.h"; \
-		printf 'define external_probe()\n writescrn >^ "external package works"\ndone\n' > "$tmp$(Y_INCLUDE_DIR)/externalprobe.hly"; \
-		printf '!#entryuse <ytdio.hly>\n!#entryuse <externalprobe.hly>\nexternal_probe()\n' > "$tmp/probe.ysrc"; \
+		printf 'define external_probe() {\n writescrn >^ "external package works";\n};\n' > "$tmp$(Y_INCLUDE_DIR)/externalprobe.hly"; \
+		printf '!#entryuse <ytdio.hly>;\n!#entryuse <externalprobe.hly>;\ndodef main() { external_probe(); };\n' > "$tmp/probe.ysrc"; \
 		Y_INCLUDE_DIR="$tmp$(Y_INCLUDE_DIR)" Y_RUNTIME_ARCHIVE="$tmp$(Y_RUNTIME_DIR)/libyruntime.a" Y_RUNTIME_INCLUDE_DIR="$$tmp$(Y_RUNTIME_INCLUDE_DIR)" "$$tmp$(BINDIR)/gyy" "$$tmp/probe.ysrc" -o "$$tmp/probe"; \
 		Y_INCLUDE_DIR="$tmp$(Y_INCLUDE_DIR)" "$tmp/probe" > "$tmp/probe.out"; \
 		grep -qx 'external package works' "$$tmp/probe.out"; \
