@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
 Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
 
-.PHONY: all clean libraries runtime FORCE test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
+.PHONY: all clean libraries runtime FORCE test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
 
 LIBRARY_FILES := $(shell find . -type f -name '*.hly' -not -path './.git/*' -not -path './build/*' | LC_ALL=C sort)
 EMBEDDER := build/embed_hly
@@ -47,7 +47,7 @@ $(RUNTIME_ARCHIVE): $(RUNTIME_OBJECTS)
 	$(AR) rcs $@ $(RUNTIME_OBJECTS)
 
 gyy: compiler/gyy.c src/y_.h $(RUNTIME_ARCHIVE)
-	$(CC) $(CFLAGS) -Isrc -DGY_Y_PROJECT_ROOT='"$(CURDIR)"' -DGY_Y_RUNTIME_ARCHIVE='"$(CURDIR)/$(RUNTIME_ARCHIVE)"' -o $@ compiler/gyy.c
+	$(CC) $(CFLAGS) -Isrc -DGY_Y_PROJECT_ROOT='"$(CURDIR)"' -DGY_Y_RUNTIME_ARCHIVE='"$(CURDIR)/$(RUNTIME_ARCHIVE)"' -o $@ compiler/gyy.c $(RUNTIME_ARCHIVE) -lm
 
 ylang: src/main.c src/y_.h $(RUNTIME_ARCHIVE)
 	$(CC) $(CFLAGS) -Isrc -o $@ src/main.c $(RUNTIME_ARCHIVE) -lm
@@ -93,3 +93,13 @@ test-bytecode-format: ylang
 
 test-entryuse: ylang gyy
 	sh tests/test_entryuse.sh
+
+test-install: all
+	@tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; \
+		$(MAKE) install DESTDIR="$tmp"; \
+		test -x "$tmp$(BINDIR)/ylang"; \
+		test -x "$tmp$(BINDIR)/gyy"; \
+		test -f "$tmp$(Y_INCLUDE_DIR)/ytdio.hly"; \
+		test -f "$tmp$(Y_INCLUDE_DIR)/ytderr.hly"; \
+		test -f "$tmp$(Y_RUNTIME_DIR)/libyruntime.a"; \
+		echo 'PASS: system Y_ tools, entries, and runtime installation'
