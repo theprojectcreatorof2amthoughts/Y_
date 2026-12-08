@@ -95,7 +95,7 @@ struct Expr {
     bool bytecode_ready;
 };
 
-typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_OUTPUT, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
+typedef enum { S_LOCAL, S_ASSIGN, S_EXPR, S_ERROR_OUTPUT, S_MEMORY, S_INCLUDE,
                S_EMBEDDED_INCLUDE, S_ENTRYUSE, S_ADEQUIT, S_IMPORT, S_EXPORT,
                S_FUNCTION, S_RETURN, S_IF, S_WHILE, S_LPDO, S_BREAK, S_TRY, S_YIELD } StmtKind;
 struct Stmt {
@@ -893,11 +893,6 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                     define_value(scope, s->as.variable.name, nil_value());
                 break;
             case S_EXPR:
-                analyze_expression(s->as.expression, scope);
-                break;
-            case S_OUTPUT:
-                if (!env_has_entry(scope, "ytdio"))
-                    report_error_at(s->line, s->column, "writescrn requires !#entryuse <ytdio.hly>");
                 analyze_expression(s->as.expression, scope);
                 break;
             case S_ERROR_OUTPUT:
@@ -1974,11 +1969,6 @@ static Result execute(Stmt *stmt, Env *env) {
             break;
         }
         case S_EXPR: (void)evaluate(stmt->as.expression, env); break;
-        case S_OUTPUT:
-            if (!env_has_entry(env, "ytdio"))
-                report_error_at(stmt->line, stmt->column, "writescrn requires !#entryuse <ytdio.hly>");
-            else { write_value(stdout, evaluate(stmt->as.expression, env)); fputc('\n', stdout); }
-            break;
         case S_ERROR_OUTPUT:
             if (!env_has_entry(env, "ytderr"))
                 report_error_at(stmt->line, stmt->column, "errstate requires !#entryuse <ytderr.hly>");
@@ -2367,7 +2357,7 @@ static void collect_statement_ids(Stmt *stmt, Stmt **statements, size_t statemen
             case S_LOCAL: case S_ASSIGN:
                 collect_expression_ids(stmt->as.variable.value, expressions, expression_capacity);
                 break;
-            case S_EXPR: case S_OUTPUT: case S_ERROR_OUTPUT:
+            case S_EXPR: case S_ERROR_OUTPUT:
             case S_INCLUDE: case S_ADEQUIT:
                 collect_expression_ids(stmt->as.expression, expressions, expression_capacity);
                 break;
