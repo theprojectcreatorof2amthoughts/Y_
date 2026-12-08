@@ -15,6 +15,7 @@ export add
 export label
 EOF
 cat > "$source_file" <<EOF
+!#entryuse <ytdio.hly>
 import "$module_file" as utilities
 writescrn >^ tableget(utilities, "label")
 writescrn >^ tableget(utilities, "add")(20, 22)
@@ -30,6 +31,7 @@ if [ "$(cat "$output")" != "$expected" ]; then
     exit 1
 fi
 cat > "$source_file" <<EOF
+!#entryuse <ytdio.hly>
 import "$module_file" as utilities
 writescrn >^ tableget(utilities, "missing")
 EOF

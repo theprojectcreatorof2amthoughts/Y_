@@ -7,6 +7,7 @@ errors="$(mktemp)"
 trap 'rm -f "$source_file" "$output" "$errors"' EXIT
 
 cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
 !#integ r == 8
 lpdo(!#integ t == 4; t < r; t+)
     writescrn >^ t
@@ -48,6 +49,8 @@ echo "PASS: lpdo supports typed integer/decimal initialization, conditions, and 
 
 # Existing-variable lpdo, numeric input, and string interpolation.
 cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
+!#entryuse <ytderr.hly>
 stash val = !#inptype("Enter any Number:")
 !#integ n == 4
 when val > n doit
