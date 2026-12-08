@@ -349,7 +349,7 @@ done
 define ytdio_read_or(prompt, fallback)
     give ytdio_read_with_default(prompt, fallback)
 done
-define ytdio_read_trimmed(prompt)
+define ytdio_read_unmodified(prompt)
     stash result = ytdio_read(prompt)
     give result
 done
