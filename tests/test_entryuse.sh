@@ -9,13 +9,14 @@ trap 'rm -f "$source_file" "$output" "$errors"' EXIT
 cat > "$source_file" <<'EOF'
 !#entryuse <ytdio.hly>
 writescrn >^ "Hello from Y_!"
+writescrn("The HLY procedure is callable")
 stash inp = !#inptype "Enter name: "
 writescrn >^ "Welcome " .. inp
 EOF
 
 ./gyy --check "$source_file"
 printf 'Ada\n' | ./ylang "$source_file" >"$output" 2>"$errors"
-expected="$(printf 'Hello from Y_!\nEnter name: Welcome Ada')"
+expected="$(printf 'Hello from Y_!\nThe HLY procedure is callable\nEnter name: Welcome Ada')"
 if [ "$(cat "$output")" != "$expected" ]; then
     cat "$output"
     cat "$errors" >&2
