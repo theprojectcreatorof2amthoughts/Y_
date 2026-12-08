@@ -52,4 +52,43 @@ if ./gyy --check "$tmp/missing_semicolon.ysrc" >/dev/null 2>&1; then
     echo "FAIL: missing semicolon was accepted" >&2
     exit 1
 fi
+
+cat > "$tmp/undefined_label.ysrc" <<'Y_SOURCE'
+!#entryuse <oxy.hly>;
+dodef main() {
+    oxy missing;
+};
+Y_SOURCE
+if ./gyy --check "$tmp/undefined_label.ysrc" >/dev/null 2>&1; then
+    echo "FAIL: undefined OXY label was accepted" >&2
+    exit 1
+fi
+cat > "$tmp/duplicate_label.ysrc" <<'Y_SOURCE'
+!#entryuse <oxy.hly>;
+dodef main() {
+    repeated:- {
+    };
+    repeated:- {
+    };
+};
+Y_SOURCE
+if ./gyy --check "$tmp/duplicate_label.ysrc" >/dev/null 2>&1; then
+    echo "FAIL: duplicate OXY label was accepted" >&2
+    exit 1
+fi
+cat > "$tmp/cross_function_label.ysrc" <<'Y_SOURCE'
+!#entryuse <oxy.hly>;
+define helper() {
+    private_label:- {
+    };
+};
+dodef main() {
+    oxy private_label;
+};
+Y_SOURCE
+if ./gyy --check "$tmp/cross_function_label.ysrc" >/dev/null 2>&1; then
+    echo "FAIL: OXY jump crossed a function boundary" >&2
+    exit 1
+fi
+
 echo "PASS: oxy labels/jumps, stat exit status, strict blocks, and semicolon enforcement"
