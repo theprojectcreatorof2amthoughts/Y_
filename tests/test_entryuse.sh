@@ -92,3 +92,31 @@ EOF
 grep -qx 'helper diagnostic' "$errors"
 
 echo "PASS: ytdio/ytderr entry gating, input syntax, and unknown-entry diagnostics"
+
+cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
+ytdio_write_success("ready")
+ytdio_write_two_column("key", "value")
+ytdio_write_menu_item("1", "Open")
+EOF
+./gyy --check "$source_file"
+./ylang "$source_file" >"$output" 2>"$errors"
+expected="$(printf '[OK] ready\nkey | value\n[1] Open')"
+if [ "$(cat "$output")" != "$expected" ]; then
+    cat "$output"
+    cat "$errors" >&2
+    echo "FAIL: expanded ytdio formatting helpers did not work" >&2
+    exit 1
+fi
+
+cat > "$source_file" <<'EOF'
+!#entryuse <ytderr.hly>
+ytderr_code("E_INPUT", "missing input")
+ytderr_report_argument_required("username")
+stash valid = ytderr_check_range(5, 1, 10, "count")
+stash prefix = ytderr_check_prefix("ytdio.hly", "ytdio", "entry")
+EOF
+./gyy --check "$source_file"
+./ylang "$source_file" >"$output" 2>"$errors"
+grep -qx '\[E_INPUT\] missing input' "$errors"
+grep -qx 'required argument is missing: username' "$errors"
