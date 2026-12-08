@@ -15,6 +15,7 @@
 The build embeds every discovered `.hly` file, so import modules by their repository-relative path:
 
 ```yl
+!#entryuse <ytdio.hly>
 !#inclib %stdmodel/vector3.hly%
 !#inclib %stdmodel/primitives.hly%
 !#inclib %stdmodel/transforms.hly%

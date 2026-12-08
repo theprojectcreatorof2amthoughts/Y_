@@ -1,3 +1,4 @@
+!#entryuse <ytderr.hly>
 define imint(out, in)
     when in > out doit
         errstate <^ "Input has more characters!"
