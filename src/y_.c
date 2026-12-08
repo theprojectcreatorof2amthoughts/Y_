@@ -959,13 +959,17 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
             }
             case S_ENTRYUSE: {
                 char *name = entry_basename(s->as.entry_library);
-                if (!name || !y_embedded_library(name)) {
+                const char *entry_source = name ? y_embedded_library(name) : NULL;
+                if (!entry_source) {
                     char message[256];
                     snprintf(message, sizeof(message), "unknown embedded entry '%s'", s->as.entry_library);
                     report_error_at(s->line, s->column, message);
                 } else {
+                    bool already_enabled = env_has_entry(scope, name);
                     if (strcmp(name, "ytdio") == 0) scope->entry_ytdio = true;
                     if (strcmp(name, "ytderr") == 0) scope->entry_ytderr = true;
+                    if (!already_enabled)
+                        run_source(entry_source, name, scope);
                 }
                 free(name);
                 break;
