@@ -697,7 +697,7 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             call->as.call.callee = callee;
             expect(p, T_OUTPUT, "expected >^ after writescrn");
             call->as.call.args = malloc(sizeof(*call->as.call.args));
-            if (!call->as.call.args) { fputs("out of memory\\n", stderr); exit(2); }
+            if (!call->as.call.args) { fputs("out of memory\n", stderr); exit(2); }
             call->as.call.args[0] = parse_expression(p, 1);
             call->as.call.count = 1;
             stmt->as.expression = call;
@@ -1355,7 +1355,7 @@ static Value call_function(Expr *expr, Env *env) {
                 report_error_at(expr->line, expr->column, "y_console_write expects exactly one value");
             } else {
                 write_value(stdout, args[0]);
-                fputc('\\n', stdout);
+                fputc('\n', stdout);
                 fflush(stdout);
                 free(args);
                 return nil_value();
