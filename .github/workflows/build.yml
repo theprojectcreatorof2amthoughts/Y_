@@ -40,6 +40,8 @@ jobs:
         run: make test-bytecode-format
       - name: Test entry package dependencies
         run: make test-entryuse
+      - name: Test system include and runtime installation
+        run: make test-install
       - name: Check and compile a Y_ program
         run: |
           ./gyy --check examples/modern.ysrc
