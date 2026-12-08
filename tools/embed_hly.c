@@ -64,7 +64,7 @@ int main(int argc, char **argv) {
         perror(argv[1]);
         return 1;
     }
-    fputs("#include <string.h>\n#include \"embedded_libraries.h\"\n\n", output);
+    fputs("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <ctype.h>\n#include \"embedded_libraries.h\"\n\n", output);
     char **names = calloc((size_t)(argc - 2), sizeof(*names));
     if (!names) {
         fclose(output);
