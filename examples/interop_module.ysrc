@@ -1,3 +1,6 @@
 ## This file is built by gyy --module and loaded by the Y++ host.
-!#entryuse <ytdio.hly>
-writescrn >^ "Hello from a separately compiled Y_ module"
+!#entryuse <ytdio.hly>;
+dodef main() {
+writescrn >^ "Hello from a separately compiled Y_ module";
+
+};

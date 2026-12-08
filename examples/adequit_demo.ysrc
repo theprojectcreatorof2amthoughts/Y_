@@ -1,9 +1,12 @@
 ## A short Y_ program powered by an Adequit.
-!#entryuse <ytdio.hly>
-!#adeq "quicktools.yaq"
+!#entryuse <ytdio.hly>;
+!#adeq "quicktools.yaq";
 
-stash adjusted = quick_bound(125, 0, 100)
-stash result = quick_grade(86)
+dodef main() {
+stash adjusted = quick_bound(125, 0, 100);
+stash result = quick_grade(86);
 
-writescrn >^ "Adjusted value: " .. tostring(adjusted)
-writescrn >^ "Assessment: " .. result
+writescrn >^ "Adjusted value: " .. tostring(adjusted);
+writescrn >^ "Assessment: " .. result;
+
+};
