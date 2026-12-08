@@ -2,520 +2,520 @@ $# Y_ standard entry package: console input and output.
 $# This package owns the writescrn language procedure. The runtime exposes
 $# y_console_write only as a low-level console primitive.
 
-define writescrn(value)
-    give y_console_write(value)
-done
+define writescrn(value) {
+    give y_console_write(value);
+};
 
 
-define ytdio_print(value)
-    writescrn >^ value
-    give value
-done
+define ytdio_print(value) {
+    writescrn >^ value;
+    give value;
+};
 
-define ytdio_print_pair(first, second)
-    writescrn >^ tostring(first) .. tostring(second)
-    give void
-done
+define ytdio_print_pair(first, second) {
+    writescrn >^ tostring(first) .. tostring(second);
+    give void;
+};
 
-define ytdio_print_three(first, second, third)
-    writescrn >^ tostring(first) .. tostring(second) .. tostring(third)
-    give void
-done
+define ytdio_print_three(first, second, third) {
+    writescrn >^ tostring(first) .. tostring(second) .. tostring(third);
+    give void;
+};
 
-define ytdio_read(prompt)
-    give !#inptype prompt
-done
+define ytdio_read(prompt) {
+    give !#inptype prompt;
+};
 
-define ytdio_read_line()
-    give !#inptype ""
-done
+define ytdio_read_line() {
+    give !#inptype "";
+};
 
-define ytdio_read_nonempty(prompt)
-    stash result = !#inptype prompt
-    repeatwhile length(result) == 0 execute
-        result = !#inptype "Please enter a value: "
-    done
-    give result
-done
+define ytdio_read_nonempty(prompt) {
+    stash result = !#inptype prompt;
+    repeatwhile length(result) == 0 {
+        result = !#inptype "Please enter a value: ";
+    };
+    give result;
+};
 
-define ytdio_confirm(prompt)
-    stash answer = lower(!#inptype prompt)
-    when answer == "y" both yes doit
-        give yes
-    else
-        when answer == "yes" doit
-            give yes
-        else
-            give no
-        done
-    done
-done
+define ytdio_confirm(prompt) {
+    stash answer = lower(!#inptype prompt);
+    when answer == "y" both yes {
+        give yes;
+    } else {
+        when answer == "yes" {
+            give yes;
+        } else {
+            give no;
+        };
+    };
+};
 
-define ytdio_print_separator(separator, left, right)
-    writescrn >^ tostring(left) .. separator .. tostring(right)
-    give void
-done
+define ytdio_print_separator(separator, left, right) {
+    writescrn >^ tostring(left) .. separator .. tostring(right);
+    give void;
+};
 
-define ytdio_print_label(label, value)
-    writescrn >^ tostring(label) .. tostring(value)
-    give void
-done
+define ytdio_print_label(label, value) {
+    writescrn >^ tostring(label) .. tostring(value);
+    give void;
+};
 
-define ytdio_print_status(label, status)
-    writescrn >^ "[" .. tostring(status) .. "] " .. tostring(label)
-    give void
-done
+define ytdio_print_status(label, status) {
+    writescrn >^ "[" .. tostring(status) .. "] " .. tostring(label);
+    give void;
+};
 
-define ytdio_print_list_item(index, value)
-    writescrn >^ tostring(index) .. ". " .. tostring(value)
-    give void
-done
+define ytdio_print_list_item(index, value) {
+    writescrn >^ tostring(index) .. ". " .. tostring(value);
+    give void;
+};
 
-define ytdio_read_with_default(prompt, fallback)
-    stash result = !#inptype prompt
-    when length(result) == 0 doit
-        give fallback
-    else
-        give result
-    done
-done
+define ytdio_read_with_default(prompt, fallback) {
+    stash result = !#inptype prompt;
+    when length(result) == 0 {
+        give fallback;
+    } else {
+        give result;
+    };
+};
 
-define ytdio_read_yes_no(prompt)
-    stash answer = lower(!#inptype prompt)
-    when answer == "yes" doit
-        give yes
-    else
-        when answer == "y" doit
-            give yes
-        else
-            when answer == "no" doit
-                give no
-            else
-                when answer == "n" doit
-                    give no
-                else
-                    give void
-                done
-            done
-        done
-    done
-done
+define ytdio_read_yes_no(prompt) {
+    stash answer = lower(!#inptype prompt);
+    when answer == "yes" {
+        give yes;
+    } else {
+        when answer == "y" {
+            give yes;
+        } else {
+            when answer == "no" {
+                give no;
+            } else {
+                when answer == "n" {
+                    give no;
+                } else {
+                    give void;
+                };
+            };
+        };
+    };
+};
 
-define ytdio_print_heading(title)
-    writescrn >^ ""
-    writescrn >^ title
-    writescrn >^ repeat("-", length(tostring(title)))
-    give void
-done
+define ytdio_print_heading(title) {
+    writescrn >^ "";
+    writescrn >^ title;
+    writescrn >^ repeat("-", length(tostring(title)));
+    give void;
+};
 
-define ytdio_print_key_value(key, value)
-    writescrn >^ tostring(key) .. ": " .. tostring(value)
-    give void
-done
+define ytdio_print_key_value(key, value) {
+    writescrn >^ tostring(key) .. ": " .. tostring(value);
+    give void;
+};
 
-define ytdio_print_error_hint(message, hint)
-    writescrn >^ tostring(message)
-    writescrn >^ "Hint: " .. tostring(hint)
-    give void
-done
+define ytdio_print_error_hint(message, hint) {
+    writescrn >^ tostring(message);
+    writescrn >^ "Hint: " .. tostring(hint);
+    give void;
+};
 $# Additional console output helpers. Each routine is a public, reusable operation.
-define ytdio_newline()
-    writescrn >^ ""
-    give void
-done
-define ytdio_write_line(value)
-    writescrn >^ tostring(value)
-    give value
-done
-define ytdio_write_two_lines(first, second)
-    writescrn >^ tostring(first)
-    writescrn >^ tostring(second)
-    give void
-done
-define ytdio_write_three_lines(first, second, third)
-    writescrn >^ tostring(first)
-    writescrn >^ tostring(second)
-    writescrn >^ tostring(third)
-    give void
-done
-define ytdio_write_rule(width)
-    writescrn >^ repeat("-", width)
-    give void
-done
-define ytdio_write_double_rule(width)
-    writescrn >^ repeat("=", width)
-    give void
-done
-define ytdio_write_star_rule(width)
-    writescrn >^ repeat("*", width)
-    give void
-done
-define ytdio_write_heading(title)
-    ytdio_newline()
-    writescrn >^ tostring(title)
-    writescrn >^ repeat("=", length(tostring(title)))
-    give void
-done
-define ytdio_write_subheading(title)
-    writescrn >^ tostring(title)
-    writescrn >^ repeat("-", length(tostring(title)))
-    give void
-done
-define ytdio_write_bullet(value)
-    writescrn >^ "- " .. tostring(value)
-    give void
-done
-define ytdio_write_starred(value)
-    writescrn >^ "* " .. tostring(value)
-    give void
-done
-define ytdio_write_numbered(number, value)
-    writescrn >^ tostring(number) .. ") " .. tostring(value)
-    give void
-done
-define ytdio_write_bracketed(value)
-    writescrn >^ "[" .. tostring(value) .. "]"
-    give void
-done
-define ytdio_write_parenthesized(value)
-    writescrn >^ "(" .. tostring(value) .. ")"
-    give void
-done
-define ytdio_write_quoted(value)
-    writescrn >^ "\"" .. tostring(value) .. "\""
-    give void
-done
-define ytdio_write_code(value)
-    writescrn >^ "`" .. tostring(value) .. "`"
-    give void
-done
-define ytdio_write_label_value(label, value)
-    writescrn >^ tostring(label) .. ": " .. tostring(value)
-    give void
-done
-define ytdio_write_arrow(label, value)
-    writescrn >^ tostring(label) .. " -> " .. tostring(value)
-    give void
-done
-define ytdio_write_equals(label, value)
-    writescrn >^ tostring(label) .. " = " .. tostring(value)
-    give void
-done
-define ytdio_write_indented(value)
-    writescrn >^ "    " .. tostring(value)
-    give void
-done
-define ytdio_write_block(first, second, third)
-    ytdio_write_indented(first)
-    ytdio_write_indented(second)
-    ytdio_write_indented(third)
-    give void
-done
-define ytdio_write_pair_lines(first_label, first_value, second_label, second_value)
-    ytdio_write_label_value(first_label, first_value)
-    ytdio_write_label_value(second_label, second_value)
-    give void
-done
-define ytdio_write_triple_lines(a, b, c)
-    writescrn >^ tostring(a)
-    writescrn >^ tostring(b)
-    writescrn >^ tostring(c)
-    give void
-done
-define ytdio_write_success(message)
-    writescrn >^ "[OK] " .. tostring(message)
-    give void
-done
-define ytdio_write_info(message)
-    writescrn >^ "[INFO] " .. tostring(message)
-    give void
-done
-define ytdio_write_warning(message)
-    writescrn >^ "[WARN] " .. tostring(message)
-    give void
-done
-define ytdio_write_failure(message)
-    writescrn >^ "[FAIL] " .. tostring(message)
-    give void
-done
-define ytdio_write_pending(message)
-    writescrn >^ "[...] " .. tostring(message)
-    give void
-done
-define ytdio_write_status(status, message)
-    writescrn >^ "[" .. tostring(status) .. "] " .. tostring(message)
-    give void
-done
-define ytdio_write_prompt(prompt)
-    writescrn >^ tostring(prompt)
-    give void
-done
-define ytdio_write_footer(message)
-    writescrn >^ tostring(message)
-    ytdio_write_rule(length(tostring(message)))
-    give void
-done
-define ytdio_write_banner(title)
-    stash banner_width = length(tostring(title)) + 4
-    writescrn >^ repeat("=", banner_width)
-    writescrn >^ "= " .. tostring(title) .. " ="
-    writescrn >^ repeat("=", banner_width)
-    give void
-done
-define ytdio_write_two_column(left, right)
-    writescrn >^ tostring(left) .. " | " .. tostring(right)
-    give void
-done
-define ytdio_write_three_column(left, middle, right)
-    writescrn >^ tostring(left) .. " | " .. tostring(middle) .. " | " .. tostring(right)
-    give void
-done
-define ytdio_write_table_header(first, second)
-    ytdio_write_two_column(first, second)
-    writescrn >^ repeat("-", length(tostring(first)) + length(tostring(second)) + 3)
-    give void
-done
-define ytdio_write_table_row(first, second)
-    ytdio_write_two_column(first, second)
-    give void
-done
-define ytdio_write_table_end(width)
-    ytdio_write_rule(width)
-    give void
-done
-define ytdio_write_menu_item(key, description)
-    writescrn >^ "[" .. tostring(key) .. "] " .. tostring(description)
-    give void
-done
-define ytdio_write_menu_title(title)
-    ytdio_write_heading(title)
-    give void
-done
-define ytdio_write_menu_footer()
-    writescrn >^ "Choose an option and press Enter."
-    give void
-done
-define ytdio_write_progress(label, current, total)
-    writescrn >^ tostring(label) .. ": " .. tostring(current) .. "/" .. tostring(total)
-    give void
-done
-define ytdio_write_step(step, description)
-    writescrn >^ "Step " .. tostring(step) .. ": " .. tostring(description)
-    give void
-done
-define ytdio_write_result(label, result)
-    writescrn >^ tostring(label) .. " => " .. tostring(result)
-    give void
-done
-define ytdio_write_pair_inline(first, second)
-    writescrn >^ tostring(first) .. " " .. tostring(second)
-    give void
-done
-define ytdio_write_spaced(first, second, third)
-    writescrn >^ tostring(first) .. "  " .. tostring(second) .. "  " .. tostring(third)
-    give void
-done
-define ytdio_write_csv_pair(first, second)
-    writescrn >^ tostring(first) .. "," .. tostring(second)
-    give void
-done
-define ytdio_write_path(label, path)
-    writescrn >^ tostring(label) .. ": " .. tostring(path)
-    give void
-done
-define ytdio_write_version(name, version)
-    writescrn >^ tostring(name) .. " version " .. tostring(version)
-    give void
-done
-define ytdio_write_count(label, count)
-    writescrn >^ tostring(label) .. ": " .. tostring(count)
-    give void
-done
-define ytdio_write_empty_notice(message)
-    writescrn >^ tostring(message)
-    give void
-done
-define ytdio_write_separator_text(separator, message)
-    writescrn >^ tostring(separator) .. " " .. tostring(message) .. " " .. tostring(separator)
-    give void
-done
+define ytdio_newline() {
+    writescrn >^ "";
+    give void;
+};
+define ytdio_write_line(value) {
+    writescrn >^ tostring(value);
+    give value;
+};
+define ytdio_write_two_lines(first, second) {
+    writescrn >^ tostring(first);
+    writescrn >^ tostring(second);
+    give void;
+};
+define ytdio_write_three_lines(first, second, third) {
+    writescrn >^ tostring(first);
+    writescrn >^ tostring(second);
+    writescrn >^ tostring(third);
+    give void;
+};
+define ytdio_write_rule(width) {
+    writescrn >^ repeat("-", width);
+    give void;
+};
+define ytdio_write_double_rule(width) {
+    writescrn >^ repeat("=", width);
+    give void;
+};
+define ytdio_write_star_rule(width) {
+    writescrn >^ repeat("*", width);
+    give void;
+};
+define ytdio_write_heading(title) {
+    ytdio_newline();
+    writescrn >^ tostring(title);
+    writescrn >^ repeat("=", length(tostring(title)));
+    give void;
+};
+define ytdio_write_subheading(title) {
+    writescrn >^ tostring(title);
+    writescrn >^ repeat("-", length(tostring(title)));
+    give void;
+};
+define ytdio_write_bullet(value) {
+    writescrn >^ "- " .. tostring(value);
+    give void;
+};
+define ytdio_write_starred(value) {
+    writescrn >^ "* " .. tostring(value);
+    give void;
+};
+define ytdio_write_numbered(number, value) {
+    writescrn >^ tostring(number) .. ") " .. tostring(value);
+    give void;
+};
+define ytdio_write_bracketed(value) {
+    writescrn >^ "[" .. tostring(value) .. "]";
+    give void;
+};
+define ytdio_write_parenthesized(value) {
+    writescrn >^ "(" .. tostring(value) .. ")";
+    give void;
+};
+define ytdio_write_quoted(value) {
+    writescrn >^ "\"" .. tostring(value) .. "\"";
+    give void;
+};
+define ytdio_write_code(value) {
+    writescrn >^ "`" .. tostring(value) .. "`";
+    give void;
+};
+define ytdio_write_label_value(label, value) {
+    writescrn >^ tostring(label) .. ": " .. tostring(value);
+    give void;
+};
+define ytdio_write_arrow(label, value) {
+    writescrn >^ tostring(label) .. " -> " .. tostring(value);
+    give void;
+};
+define ytdio_write_equals(label, value) {
+    writescrn >^ tostring(label) .. " = " .. tostring(value);
+    give void;
+};
+define ytdio_write_indented(value) {
+    writescrn >^ "    " .. tostring(value);
+    give void;
+};
+define ytdio_write_block(first, second, third) {
+    ytdio_write_indented(first);
+    ytdio_write_indented(second);
+    ytdio_write_indented(third);
+    give void;
+};
+define ytdio_write_pair_lines(first_label, first_value, second_label, second_value) {
+    ytdio_write_label_value(first_label, first_value);
+    ytdio_write_label_value(second_label, second_value);
+    give void;
+};
+define ytdio_write_triple_lines(a, b, c) {
+    writescrn >^ tostring(a);
+    writescrn >^ tostring(b);
+    writescrn >^ tostring(c);
+    give void;
+};
+define ytdio_write_success(message) {
+    writescrn >^ "[OK] " .. tostring(message);
+    give void;
+};
+define ytdio_write_info(message) {
+    writescrn >^ "[INFO] " .. tostring(message);
+    give void;
+};
+define ytdio_write_warning(message) {
+    writescrn >^ "[WARN] " .. tostring(message);
+    give void;
+};
+define ytdio_write_failure(message) {
+    writescrn >^ "[FAIL] " .. tostring(message);
+    give void;
+};
+define ytdio_write_pending(message) {
+    writescrn >^ "[...] " .. tostring(message);
+    give void;
+};
+define ytdio_write_status(status, message) {
+    writescrn >^ "[" .. tostring(status) .. "] " .. tostring(message);
+    give void;
+};
+define ytdio_write_prompt(prompt) {
+    writescrn >^ tostring(prompt);
+    give void;
+};
+define ytdio_write_footer(message) {
+    writescrn >^ tostring(message);
+    ytdio_write_rule(length(tostring(message)));
+    give void;
+};
+define ytdio_write_banner(title) {
+    stash banner_width = length(tostring(title)) + 4;
+    writescrn >^ repeat("=", banner_width);
+    writescrn >^ "= " .. tostring(title) .. " =";
+    writescrn >^ repeat("=", banner_width);
+    give void;
+};
+define ytdio_write_two_column(left, right) {
+    writescrn >^ tostring(left) .. " | " .. tostring(right);
+    give void;
+};
+define ytdio_write_three_column(left, middle, right) {
+    writescrn >^ tostring(left) .. " | " .. tostring(middle) .. " | " .. tostring(right);
+    give void;
+};
+define ytdio_write_table_header(first, second) {
+    ytdio_write_two_column(first, second);
+    writescrn >^ repeat("-", length(tostring(first)) + length(tostring(second)) + 3);
+    give void;
+};
+define ytdio_write_table_row(first, second) {
+    ytdio_write_two_column(first, second);
+    give void;
+};
+define ytdio_write_table_end(width) {
+    ytdio_write_rule(width);
+    give void;
+};
+define ytdio_write_menu_item(key, description) {
+    writescrn >^ "[" .. tostring(key) .. "] " .. tostring(description);
+    give void;
+};
+define ytdio_write_menu_title(title) {
+    ytdio_write_heading(title);
+    give void;
+};
+define ytdio_write_menu_footer() {
+    writescrn >^ "Choose an option and press Enter.";
+    give void;
+};
+define ytdio_write_progress(label, current, total) {
+    writescrn >^ tostring(label) .. ": " .. tostring(current) .. "/" .. tostring(total);
+    give void;
+};
+define ytdio_write_step(step, description) {
+    writescrn >^ "Step " .. tostring(step) .. ": " .. tostring(description);
+    give void;
+};
+define ytdio_write_result(label, result) {
+    writescrn >^ tostring(label) .. " => " .. tostring(result);
+    give void;
+};
+define ytdio_write_pair_inline(first, second) {
+    writescrn >^ tostring(first) .. " " .. tostring(second);
+    give void;
+};
+define ytdio_write_spaced(first, second, third) {
+    writescrn >^ tostring(first) .. "  " .. tostring(second) .. "  " .. tostring(third);
+    give void;
+};
+define ytdio_write_csv_pair(first, second) {
+    writescrn >^ tostring(first) .. "," .. tostring(second);
+    give void;
+};
+define ytdio_write_path(label, path) {
+    writescrn >^ tostring(label) .. ": " .. tostring(path);
+    give void;
+};
+define ytdio_write_version(name, version) {
+    writescrn >^ tostring(name) .. " version " .. tostring(version);
+    give void;
+};
+define ytdio_write_count(label, count) {
+    writescrn >^ tostring(label) .. ": " .. tostring(count);
+    give void;
+};
+define ytdio_write_empty_notice(message) {
+    writescrn >^ tostring(message);
+    give void;
+};
+define ytdio_write_separator_text(separator, message) {
+    writescrn >^ tostring(separator) .. " " .. tostring(message) .. " " .. tostring(separator);
+    give void;
+};
 $# Input helpers return the exact value entered unless a documented fallback applies.
-define ytdio_read_required(prompt)
-    give ytdio_read_nonempty(prompt)
-done
-define ytdio_read_optional(prompt)
-    give ytdio_read(prompt)
-done
-define ytdio_read_or(prompt, fallback)
-    give ytdio_read_with_default(prompt, fallback)
-done
-define ytdio_read_unmodified(prompt)
-    stash result = ytdio_read(prompt)
-    give result
-done
-define ytdio_read_lower(prompt)
-    stash result = ytdio_read(prompt)
-    give lower(result)
-done
-define ytdio_read_upper(prompt)
-    stash result = ytdio_read(prompt)
-    give upper(result)
-done
-define ytdio_read_confirm(prompt)
-    give ytdio_confirm(prompt)
-done
-define ytdio_read_yes_no_required(prompt)
-    stash answer = ytdio_read_yes_no(prompt)
-    repeatwhile answer == void execute
-        writescrn >^ "Please answer yes or no."
-        answer = ytdio_read_yes_no(prompt)
-    done
-    give answer
-done
-define ytdio_read_choice(prompt, first, second)
-    stash answer = ytdio_read(prompt)
-    when answer == tostring(first) doit
-        give first
-    else
-        when answer == tostring(second) doit
-            give second
-        else
-            give void
-        done
-    done
-done
-define ytdio_read_choice_three(prompt, first, second, third)
-    stash answer = ytdio_read(prompt)
-    when answer == tostring(first) doit
-        give first
-    else
-        when answer == tostring(second) doit
-            give second
-        else
-            when answer == tostring(third) doit
-                give third
-            else
-                give void
-            done
-        done
-    done
-done
-define ytdio_read_choice_retry(prompt, first, second)
-    stash answer = ytdio_read_choice(prompt, first, second)
-    repeatwhile answer == void execute
-        writescrn >^ "Invalid choice. Try again."
-        answer = ytdio_read_choice(prompt, first, second)
-    done
-    give answer
-done
-define ytdio_read_choice_three_retry(prompt, first, second, third)
-    stash answer = ytdio_read_choice_three(prompt, first, second, third)
-    repeatwhile answer == void execute
-        writescrn >^ "Invalid choice. Try again."
-        answer = ytdio_read_choice_three(prompt, first, second, third)
-    done
-    give answer
-done
-define ytdio_read_nonempty_with_message(prompt, retry_message)
-    stash result = ytdio_read(prompt)
-    repeatwhile length(result) == 0 execute
-        writescrn >^ tostring(retry_message)
-        result = ytdio_read(prompt)
-    done
-    give result
-done
-define ytdio_read_confirm_retry(prompt)
-    stash answer = ytdio_read_yes_no(prompt)
-    repeatwhile answer == void execute
-        writescrn >^ "Enter yes, no, y, or n."
-        answer = ytdio_read_yes_no(prompt)
-    done
-    give answer
-done
-define ytdio_read_two_values(first_prompt, second_prompt)
-    stash first = ytdio_read(first_prompt)
-    stash second = ytdio_read(second_prompt)
-    give tostring(first) .. "|" .. tostring(second)
-done
-define ytdio_read_three_values(first_prompt, second_prompt, third_prompt)
-    stash first = ytdio_read(first_prompt)
-    stash second = ytdio_read(second_prompt)
-    stash third = ytdio_read(third_prompt)
-    give tostring(first) .. "|" .. tostring(second) .. "|" .. tostring(third)
-done
-define ytdio_ask_continue(prompt)
-    give ytdio_read_yes_no_required(prompt)
-done
-define ytdio_pause()
-    stash ignored = ytdio_read("Press Enter to continue")
-    give void
-done
-define ytdio_pause_with_message(message)
-    writescrn >^ tostring(message)
-    stash ignored = ytdio_read("Press Enter to continue")
-    give void
-done
-define ytdio_confirm_or_message(prompt, accepted_message, rejected_message)
-    stash answer = ytdio_read_yes_no_required(prompt)
-    when answer doit
-        writescrn >^ tostring(accepted_message)
-    else
-        writescrn >^ tostring(rejected_message)
-    done
-    give answer
-done
-define ytdio_prompt_and_echo(prompt)
-    stash answer = ytdio_read(prompt)
-    writescrn >^ answer
-    give answer
-done
-define ytdio_prompt_and_label(prompt, label)
-    stash answer = ytdio_read(prompt)
-    ytdio_write_label_value(label, answer)
-    give answer
-done
-define ytdio_prompt_with_default(prompt, fallback)
-    stash answer = ytdio_read_with_default(prompt, fallback)
-    give answer
-done
-define ytdio_prompt_required(prompt, retry_message)
-    give ytdio_read_nonempty_with_message(prompt, retry_message)
-done
-define ytdio_prompt_boolean(prompt)
-    give ytdio_read_confirm_retry(prompt)
-done
-define ytdio_menu_two(title, first, second)
-    ytdio_write_menu_title(title)
-    ytdio_write_menu_item("1", first)
-    ytdio_write_menu_item("2", second)
-    ytdio_write_menu_footer()
-    give ytdio_read_choice_retry("Choice: ", "1", "2")
-done
-define ytdio_menu_three(title, first, second, third)
-    ytdio_write_menu_title(title)
-    ytdio_write_menu_item("1", first)
-    ytdio_write_menu_item("2", second)
-    ytdio_write_menu_item("3", third)
-    ytdio_write_menu_footer()
-    give ytdio_read_choice_three_retry("Choice: ", "1", "2", "3")
-done
-define ytdio_show_message_then_pause(message)
-    writescrn >^ tostring(message)
-    ytdio_pause()
-    give void
-done
-define ytdio_show_result_then_pause(label, result)
-    ytdio_write_result(label, result)
-    ytdio_pause()
-    give void
-done
-define ytdio_show_error_then_pause(message)
-    ytdio_write_failure(message)
-    ytdio_pause()
-    give void
-done
-define ytdio_show_success_then_pause(message)
-    ytdio_write_success(message)
-    ytdio_pause()
-    give void
-done
+define ytdio_read_required(prompt) {
+    give ytdio_read_nonempty(prompt);
+};
+define ytdio_read_optional(prompt) {
+    give ytdio_read(prompt);
+};
+define ytdio_read_or(prompt, fallback) {
+    give ytdio_read_with_default(prompt, fallback);
+};
+define ytdio_read_unmodified(prompt) {
+    stash result = ytdio_read(prompt);
+    give result;
+};
+define ytdio_read_lower(prompt) {
+    stash result = ytdio_read(prompt);
+    give lower(result);
+};
+define ytdio_read_upper(prompt) {
+    stash result = ytdio_read(prompt);
+    give upper(result);
+};
+define ytdio_read_confirm(prompt) {
+    give ytdio_confirm(prompt);
+};
+define ytdio_read_yes_no_required(prompt) {
+    stash answer = ytdio_read_yes_no(prompt);
+    repeatwhile answer == void {
+        writescrn >^ "Please answer yes or no.";
+        answer = ytdio_read_yes_no(prompt);
+    };
+    give answer;
+};
+define ytdio_read_choice(prompt, first, second) {
+    stash answer = ytdio_read(prompt);
+    when answer == tostring(first) {
+        give first;
+    } else {
+        when answer == tostring(second) {
+            give second;
+        } else {
+            give void;
+        };
+    };
+};
+define ytdio_read_choice_three(prompt, first, second, third) {
+    stash answer = ytdio_read(prompt);
+    when answer == tostring(first) {
+        give first;
+    } else {
+        when answer == tostring(second) {
+            give second;
+        } else {
+            when answer == tostring(third) {
+                give third;
+            } else {
+                give void;
+            };
+        };
+    };
+};
+define ytdio_read_choice_retry(prompt, first, second) {
+    stash answer = ytdio_read_choice(prompt, first, second);
+    repeatwhile answer == void {
+        writescrn >^ "Invalid choice. Try again.";
+        answer = ytdio_read_choice(prompt, first, second);
+    };
+    give answer;
+};
+define ytdio_read_choice_three_retry(prompt, first, second, third) {
+    stash answer = ytdio_read_choice_three(prompt, first, second, third);
+    repeatwhile answer == void {
+        writescrn >^ "Invalid choice. Try again.";
+        answer = ytdio_read_choice_three(prompt, first, second, third);
+    };
+    give answer;
+};
+define ytdio_read_nonempty_with_message(prompt, retry_message) {
+    stash result = ytdio_read(prompt);
+    repeatwhile length(result) == 0 {
+        writescrn >^ tostring(retry_message);
+        result = ytdio_read(prompt);
+    };
+    give result;
+};
+define ytdio_read_confirm_retry(prompt) {
+    stash answer = ytdio_read_yes_no(prompt);
+    repeatwhile answer == void {
+        writescrn >^ "Enter yes, no, y, or n.";
+        answer = ytdio_read_yes_no(prompt);
+    };
+    give answer;
+};
+define ytdio_read_two_values(first_prompt, second_prompt) {
+    stash first = ytdio_read(first_prompt);
+    stash second = ytdio_read(second_prompt);
+    give tostring(first) .. "|" .. tostring(second);
+};
+define ytdio_read_three_values(first_prompt, second_prompt, third_prompt) {
+    stash first = ytdio_read(first_prompt);
+    stash second = ytdio_read(second_prompt);
+    stash third = ytdio_read(third_prompt);
+    give tostring(first) .. "|" .. tostring(second) .. "|" .. tostring(third);
+};
+define ytdio_ask_continue(prompt) {
+    give ytdio_read_yes_no_required(prompt);
+};
+define ytdio_pause() {
+    stash ignored = ytdio_read("Press Enter to continue");
+    give void;
+};
+define ytdio_pause_with_message(message) {
+    writescrn >^ tostring(message);
+    stash ignored = ytdio_read("Press Enter to continue");
+    give void;
+};
+define ytdio_confirm_or_message(prompt, accepted_message, rejected_message) {
+    stash answer = ytdio_read_yes_no_required(prompt);
+    when answer {
+        writescrn >^ tostring(accepted_message);
+    } else {
+        writescrn >^ tostring(rejected_message);
+    };
+    give answer;
+};
+define ytdio_prompt_and_echo(prompt) {
+    stash answer = ytdio_read(prompt);
+    writescrn >^ answer;
+    give answer;
+};
+define ytdio_prompt_and_label(prompt, label) {
+    stash answer = ytdio_read(prompt);
+    ytdio_write_label_value(label, answer);
+    give answer;
+};
+define ytdio_prompt_with_default(prompt, fallback) {
+    stash answer = ytdio_read_with_default(prompt, fallback);
+    give answer;
+};
+define ytdio_prompt_required(prompt, retry_message) {
+    give ytdio_read_nonempty_with_message(prompt, retry_message);
+};
+define ytdio_prompt_boolean(prompt) {
+    give ytdio_read_confirm_retry(prompt);
+};
+define ytdio_menu_two(title, first, second) {
+    ytdio_write_menu_title(title);
+    ytdio_write_menu_item("1", first);
+    ytdio_write_menu_item("2", second);
+    ytdio_write_menu_footer();
+    give ytdio_read_choice_retry("Choice: ", "1", "2");
+};
+define ytdio_menu_three(title, first, second, third) {
+    ytdio_write_menu_title(title);
+    ytdio_write_menu_item("1", first);
+    ytdio_write_menu_item("2", second);
+    ytdio_write_menu_item("3", third);
+    ytdio_write_menu_footer();
+    give ytdio_read_choice_three_retry("Choice: ", "1", "2", "3");
+};
+define ytdio_show_message_then_pause(message) {
+    writescrn >^ tostring(message);
+    ytdio_pause();
+    give void;
+};
+define ytdio_show_result_then_pause(label, result) {
+    ytdio_write_result(label, result);
+    ytdio_pause();
+    give void;
+};
+define ytdio_show_error_then_pause(message) {
+    ytdio_write_failure(message);
+    ytdio_pause();
+    give void;
+};
+define ytdio_show_success_then_pause(message) {
+    ytdio_write_success(message);
+    ytdio_pause();
+    give void;
+};
