@@ -19,7 +19,6 @@ voidfunc main() {
     greet("Y_")
 }
 
-main()
 stash result = greet("again")
 writescrn >^ type(result)
 EOF
@@ -36,4 +35,4 @@ if [ "$(cat "$output")" != "$expected" ]; then
     exit 1
 fi
 
-echo "PASS: voidfunc declarations, brace bodies, and $# comments"
+echo "PASS: automatic voidfunc main, voidfunc calls, brace bodies, and $# comments"
