@@ -906,6 +906,76 @@ static bool is_builtin_name(const char *name) {
     return false;
 }
 
+/* Labels are function-scoped, including labels nested in branch and loop bodies. */
+static size_t count_labels_named(Stmt *stmt, const char *name) {
+    size_t count = 0;
+    for (Stmt *s = stmt; s; s = s->next) {
+        switch (s->kind) {
+            case S_LABEL:
+                if (strcmp(s->as.label.name, name) == 0) ++count;
+                count += count_labels_named(s->as.label.body, name);
+                break;
+            case S_IF:
+                count += count_labels_named(s->as.conditional.yes, name);
+                count += count_labels_named(s->as.conditional.no, name);
+                break;
+            case S_WHILE:
+                count += count_labels_named(s->as.loop.body, name);
+                break;
+            case S_LPDO:
+                count += count_labels_named(s->as.for_loop.body, name);
+                break;
+            case S_TRY:
+                count += count_labels_named(s->as.try_stmt.body, name);
+                count += count_labels_named(s->as.try_stmt.handler, name);
+                count += count_labels_named(s->as.try_stmt.finally_body, name);
+                break;
+            default:
+                break;
+        }
+    }
+    return count;
+}
+
+static void validate_label_references(Stmt *stmt, Stmt *function_body) {
+    for (Stmt *s = stmt; s; s = s->next) {
+        if (s->kind == S_GOTO &&
+            count_labels_named(function_body, s->as.goto_name) == 0) {
+            char message[256];
+            snprintf(message, sizeof(message), "undefined label '%s' in function", s->as.goto_name);
+            report_error_at(s->line, s->column, message);
+        } else if (s->kind == S_LABEL &&
+                   count_labels_named(function_body, s->as.label.name) > 1) {
+            char message[256];
+            snprintf(message, sizeof(message), "duplicate label '%s' in function", s->as.label.name);
+            report_error_at(s->line, s->column, message);
+        }
+
+        switch (s->kind) {
+            case S_LABEL:
+                validate_label_references(s->as.label.body, function_body);
+                break;
+            case S_IF:
+                validate_label_references(s->as.conditional.yes, function_body);
+                validate_label_references(s->as.conditional.no, function_body);
+                break;
+            case S_WHILE:
+                validate_label_references(s->as.loop.body, function_body);
+                break;
+            case S_LPDO:
+                validate_label_references(s->as.for_loop.body, function_body);
+                break;
+            case S_TRY:
+                validate_label_references(s->as.try_stmt.body, function_body);
+                validate_label_references(s->as.try_stmt.handler, function_body);
+                validate_label_references(s->as.try_stmt.finally_body, function_body);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
 /* Static name analysis: it deliberately does not evaluate expressions or run code. */
 static void analyze_expression(Expr *expr, Env *scope);
 
@@ -952,6 +1022,7 @@ static void analyze_statements(Stmt *stmt, Env *scope) {
                 if (!env_has_entry(scope, "oxy")) report_error_at(s->line, s->column, "oxy jumps require !#entryuse <oxy.hly>");
                 break;
             case S_FUNCTION: {
+                validate_label_references(s->as.function.body, s->as.function.body);
                 Env *function_scope = new_env(scope);
                 for (size_t i = 0; i < s->as.function.count; ++i)
                     define_value(function_scope, s->as.function.params[i], nil_value());
