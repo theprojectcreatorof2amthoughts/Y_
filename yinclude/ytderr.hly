@@ -343,7 +343,7 @@ define ytderr_check_length(value, minimum, maximum, label)
     done
 done
 define ytderr_check_prefix(value, prefix, label)
-    when length(tostring(value)) >= length(tostring(prefix)) doit
+    when startswith(tostring(value), tostring(prefix)) doit
         give yes
     else
         ytderr_invalid(label, value)
