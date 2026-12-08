@@ -7,10 +7,22 @@ Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`;
 The runtime has numbers, strings, booleans (`yes` and `no`), `void`, procedures, allocated memory buffers, fixed-size arrays, dynamic lists, string-keyed tables, and coroutines.
 
 ```y_
-stash name = "Ada"
-stash score = 96
-!$session_count = 1
-stash !${score-level@v2} = 96
+!#entryuse <ytdio.hly>;
+dodef classify(score) {
+    when score >= 90 {
+        give "excellent";
+    } else {
+        give "keep going";
+    };
+};
+
+dodef main() {
+    stash attempts = 3;
+    repeatwhile attempts > 0 {
+        writescrn >^ classify(95);
+        attempts = attempts - 1;
+    };
+};
 ```
 
 `stash` creates a function-local variable initialized to `void`; `stash name = value` provides an initial value. Ordinary assignment updates an existing variable or creates one in the current environment when no variable exists. `!$name` is the explicit custom-variable form and uses the same storage rules. Wrap a custom name in `${...}` after `!$` to include punctuation, spaces, or operator characters; escape `}` and `\` with a backslash.
@@ -34,7 +46,7 @@ repeatwhile attempts > 0 execute
 done
 ```
 
-`define procedure_name(...)`, `dodef procedure_name(...)`, and `voidfunc procedure_name(...)` declare procedures with positional parameters and closures over their defining environment. `define` declares an ordinary procedure and never runs automatically. A top-level `dodef main(...)` or `voidfunc main(...)` is the program entry point and runs automatically after top-level declarations have loaded; no explicit `main()` call is needed. Imported `.ysrc` modules do not automatically invoke their own `main` procedures. `dodef` may return a value, while `voidfunc` is the Y_ spelling for a procedure intended not to return a value. Both use the same procedure-body syntax and calling convention as `define`. `give` returns a value from a procedure declared with `define` or `dodef`. `when` starts a branch, `doit` starts its body, `else` is optional, and `done` closes it. `repeatwhile` starts a loop body with `execute`; `escape` exits a loop. Each loop has a safety limit of one million iterations.
+`dodef procedure_name(...) { ... };` declares a procedure with positional parameters and closures over its defining environment. `voidfunc` declares a procedure intended not to return a value. `dodef main() { ... };` and `voidfunc main() { ... };` are automatic entry points. Function bodies and executable statements use braces and mandatory semicolons. `when condition { ... } else { ... };` selects a branch. `repeatwhile condition { ... };` repeats while its condition is true. `give` returns a value, `escape` exits a loop, and `stat integer;` sets the process exit status to an integer from 0 through 255. Ordinary executable statements must be inside a function; top-level code is reserved for declarations and imports.
 
 ## Typed numeric variables and counted loops
 

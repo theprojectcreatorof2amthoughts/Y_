@@ -1,0 +1,5 @@
+$# OXY entry package.
+$# Enables function-scoped labels and jumps:
+$#   label_name:- { statements; };
+$#   oxy label_name;
+$# The compiler resolves labels within the active function.
