@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.16)
 project(Y_ VERSION 0.4.0 LANGUAGES C)
 
 include(GNUInstallDirs)
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    set(CMAKE_INSTALL_PREFIX "/usr" CACHE PATH "Install prefix" FORCE)
+endif()
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -63,6 +66,7 @@ target_compile_options(gyy PRIVATE -Wall -Wextra -Wpedantic)
 
 install(TARGETS ylang gyy RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES include/y_module.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(DIRECTORY yinclude/ DESTINATION "yinclude" FILES_MATCHING PATTERN "*.hly")
 
 set(CPACK_PACKAGE_NAME "y-language")
 set(CPACK_PACKAGE_VENDOR "Y_ Project")
