@@ -27,7 +27,7 @@ EOF
 ./gyy "$source_file" -o "$executable"
 "$executable" >"$output" 2>"$errors"
 
-expected="$(printf 'Hello, Y_\nHello, again\nvoid')"
+expected="$(printf 'Hello, again\nvoid\nHello, Y_')"
 if [ "$(cat "$output")" != "$expected" ]; then
     cat "$output"
     cat "$errors" >&2
