@@ -26,7 +26,8 @@ typedef enum {
     T_EOF, T_NAME, T_CUSTOM, T_NUMBER, T_STRING, T_LPAREN, T_RPAREN,
     T_COMMA, T_SEMI, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
     T_ASSIGN, T_EQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_POWER, T_IDIV, T_CONCAT, T_OUTPUT, T_ERROR_OUTPUT,
-    T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT, T_ENTRYUSE, T_INPTYPE, T_INTEG, T_DECIM
+    T_LIBINC, T_EMBEDDED_LIBRARY, T_ADEQUIT, T_ENTRYUSE, T_INPTYPE, T_INTEG, T_DECIM,
+    T_LBRACE, T_RBRACE
 } TokenKind;
 
 typedef struct { TokenKind kind; char *text; double number; int line; int column; } Token;
@@ -370,6 +371,7 @@ static void tokenize(Parser *parser, const char *source) {
         ++cursor;
         switch (cursor[-1]) {
             case '(': token.kind = T_LPAREN; break; case ')': token.kind = T_RPAREN; break;
+            case '{': token.kind = T_LBRACE; break; case '}': token.kind = T_RBRACE; break;
             case ',': token.kind = T_COMMA; break; case ';': token.kind = T_SEMI; break;
             case '+': token.kind = T_PLUS; break; case '-': token.kind = T_MINUS; break;
             case '*': if (*cursor == '*') { ++cursor; token.kind = T_POWER; } else token.kind = T_STAR; break;
@@ -388,7 +390,7 @@ static void tokenize(Parser *parser, const char *source) {
                 else if (*cursor == '=') { ++cursor; token.kind = T_GE; }
                 else token.kind = T_GT;
                 break;
-            default: report_error(line, "unexpected character"); continue;
+            default: report_error_at(line, token.column, "unexpected character"); continue;
         }
         add_token(parser, token);
     }
@@ -559,7 +561,7 @@ static Expr *parse_expression(Parser *p, int minimum) {
 static void synchronize_parser(Parser *p) {
     while (peek(p)->kind != T_EOF) {
         if (match(p, T_SEMI)) return;
-        if (keyword(p, "done") || keyword(p, "else")) return;
+        if (peek(p)->kind == T_RBRACE || keyword(p, "done") || keyword(p, "else")) return;
         if (keyword(p, "stash") || keyword(p, "define") || keyword(p, "when") ||
             keyword(p, "repeatwhile") || keyword(p, "give") || keyword(p, "escape") ||
             keyword(p, "writescrn") || keyword(p, "errstate") || keyword(p, "memdesig"))
@@ -572,7 +574,7 @@ static Stmt *parse_block(Parser *p, bool stop_at_else);
 
 static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
     Stmt *head = NULL, **tail = &head;
-    while (peek(p)->kind != T_EOF && !keyword(p, "done") &&
+    while (peek(p)->kind != T_EOF && peek(p)->kind != T_RBRACE && !keyword(p, "done") &&
            !(stop_at_else && keyword(p, "else")) &&
            !(stop_at_try && (keyword(p, "rescue") || keyword(p, "ensure"))) &&
            (!failed || check_only)) {
@@ -591,7 +593,7 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             Token name = *previous(p);
             stmt = new_stmt(S_LOCAL, start.line, start.column); stmt->as.variable.name = name.text;
             if (match(p, T_ASSIGN)) stmt->as.variable.value = parse_expression(p, 1);
-        } else if (match_keyword(p, "define")) {
+        } else if (match_keyword(p, "define") || match_keyword(p, "dodef")) {
             Token name = *peek(p);
             if (!expect(p, T_NAME, "expected a procedure name")) {
                 if (check_only) { synchronize_parser(p); continue; }
@@ -608,8 +610,13 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
                 } while (match(p, T_COMMA));
                 expect(p, T_RPAREN, "expected ')' after parameters");
             }
-            stmt->as.function.body = parse_block(p, false);
-            expect_keyword(p, "done");
+            if (match(p, T_LBRACE)) {
+                stmt->as.function.body = parse_block(p, false);
+                expect(p, T_RBRACE, "expected '}' to close procedure body");
+            } else {
+                stmt->as.function.body = parse_block(p, false);
+                expect_keyword(p, "done");
+            }
         } else if (match_keyword(p, "attempt")) {
             stmt = new_stmt(S_TRY, start.line, start.column);
             stmt->as.try_stmt.body = parse_block_mode(p, false, true);
