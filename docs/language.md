@@ -127,9 +127,13 @@ Additional operators:
 
 `name define = yes` checks whether a variable has been defined, even if its value is `void`; use `no` to check that it has not been defined. This operator does not evaluate the variable's value.
 
-## Custom statements and libraries
+## Entries, custom statements, and libraries
+
+Entries enable language syntax and runtime capabilities. Use `!#entryuse <name.hly>` to activate an embedded entry package. The entry system is separate from `!#inclib` and `!#libinc`: entries enable language features, while HLY imports load reusable Y_ source.
 
 ```y_
+!#entryuse <ytdio.hly>
+!#entryuse <ytderr.hly>
 writescrn >^ "hello"
 errstate <^ "a diagnostic message"
 memdesig !$bytes, 32
@@ -138,11 +142,11 @@ stash first_byte = memread(!$bytes, 0)
 !#inclib %stdlib/math.hly%
 ```
 
-`writescrn >^` prints one value and a newline to standard output. `errstate <^` prints one value and a newline to standard error without marking the program as failed. `memdesig` creates a zero-filled byte buffer up to 16 MiB; reads and writes use zero-based integer indexes. `!#inclib %path.hly%` imports a `.hly` Header Library Y file embedded in the executable at build time; its path can include folders. `!#libinc "path.hly"` loads an external `.hly` Header Library Y file directly from disk at runtime. Both `!#inclib` and `!#libinc` require `.hly`: `!#inclib` imports a build-embedded library, while `!#libinc` imports an external library file. The old `.yl` extension is no longer accepted. `!#adeq "path.yaq"` loads an external Adequit file into the current environment. Adequits can import `.hly` libraries, perform calculations, and define procedures that the importing `.ysrc` file can call.
+`writescrn >^` is provided by `ytdio.hly` and prints one value and a newline to standard output. `errstate <^` is provided by `ytderr.hly` and prints one value and a newline to standard error without marking the program as failed. Using either statement without its entry is a compile-time error. `memdesig` creates a zero-filled byte buffer up to 16 MiB; reads and writes use zero-based integer indexes. `!#inclib %path.hly%` imports a `.hly` Header Library Y file embedded in the executable at build time; its path can include folders. `!#libinc "path.hly"` loads an external `.hly` Header Library Y file directly from disk at runtime. Both `!#inclib` and `!#libinc` require `.hly`: `!#inclib` imports a build-embedded library, while `!#libinc` imports an external library file. The old `.yl` extension is no longer accepted. `!#adeq "path.yaq"` loads an external Adequit file into the current environment. Adequits can import `.hly` libraries, perform calculations, and define procedures that the importing `.ysrc` file can call.
 
 ### Header Library Y (`.hly`) and Adequits (`.yaq`)
 
-`.hly` means **Header Library Y**. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.
+`.hly` means **Header Library Y**. A `.hly` file can also be registered as an entry package and enabled with `!#entryuse <name.hly>`; the standard `ytdio.hly` and `ytderr.hly` entries respectively enable console output/input and error output. Entry packages are embedded at build time and are not ordinary text includes. These reusable library files are discovered and embedded by both build systems; `!#inclib %stdlib/math.hly%` executes the selected library in the current environment.
 
 An **Adequit** is a `.yaq` executable helper file. Load it from a `.ysrc` program with `!#adeq "path/to/helper.yaq"`. The Adequit runs in the importing program's environment, so it can import `.hly` libraries, calculate or determine values, and define procedures that the `.ysrc` program can call afterward. For example, `examples/quicktools.yaq` imports `stdlib/math.hly` and defines `quick_bound` and `quick_grade`; `examples/adequit_demo.ysrc` is the short program that uses them. Adequit imports are external files and use paths relative to the process working directory, like `!#libinc`. Nested source imports have a depth limit of 64.
 
@@ -170,7 +174,7 @@ Only `add` is visible through the imported module table; `private_value` remains
 
 ## Reading input
 
-Use `!#inptype("prompt")` as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
+Use `!#inptype("prompt")` (or `!#inptype "prompt"`) as an expression to display a prompt, read one line from standard input, and return the entered text as a string. Both forms require `!#entryuse <ytdio.hly>`. Numeric comparisons and arithmetic accept numeric input strings directly. String literals support `/:name:/` interpolation, inserting the current value of `name`:
 
 ```y_
 stash username = !#inptype("")
