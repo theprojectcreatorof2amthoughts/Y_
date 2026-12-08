@@ -5,6 +5,7 @@ PREFIX ?= /usr
 BINDIR ?= $(PREFIX)/bin
 Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
 Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
+Y_RUNTIME_INCLUDE_DIR ?= $(PREFIX)/include/y_
 
 .PHONY: all clean libraries runtime FORCE test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse install
 
@@ -53,9 +54,10 @@ ylang: src/main.c src/y_.h $(RUNTIME_ARCHIVE)
 	$(CC) $(CFLAGS) -Isrc -o $@ src/main.c $(RUNTIME_ARCHIVE) -lm
 
 install: all
-	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(Y_INCLUDE_DIR) $(DESTDIR)$(Y_RUNTIME_DIR)
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(Y_INCLUDE_DIR) $(DESTDIR)$(Y_RUNTIME_DIR) $(DESTDIR)$(Y_RUNTIME_INCLUDE_DIR)
 	install -m 755 ylang gyy $(DESTDIR)$(BINDIR)/
 	install -m 644 $(RUNTIME_ARCHIVE) $(DESTDIR)$(Y_RUNTIME_DIR)/libyruntime.a
+	install -m 644 src/y_.h $(DESTDIR)$(Y_RUNTIME_INCLUDE_DIR)/y_.h
 	find yinclude -type f -name '*.hly' -exec install -m 644 {} $(DESTDIR)$(Y_INCLUDE_DIR)/ \;
 
 clean:
