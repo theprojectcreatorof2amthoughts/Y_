@@ -34,7 +34,7 @@ repeatwhile attempts > 0 execute
 done
 ```
 
-`define procedure_name(...)` and `voidfunc procedure_name(...)` declare procedures with positional parameters and closures over their defining environment. `voidfunc` is the Y_ spelling for a procedure intended not to return a value; it uses the same procedure-body syntax and calling convention as `define`. `give` returns a value from a procedure declared with `define`. `when` starts a branch, `doit` starts its body, `else` is optional, and `done` closes it. `repeatwhile` starts a loop body with `execute`; `escape` exits a loop. Each loop has a safety limit of one million iterations.
+`define procedure_name(...)`, `dodef procedure_name(...)`, and `voidfunc procedure_name(...)` declare procedures with positional parameters and closures over their defining environment. `define` declares an ordinary procedure and never runs automatically. A top-level `dodef main(...)` or `voidfunc main(...)` is the program entry point and runs automatically after top-level declarations have loaded; no explicit `main()` call is needed. `dodef` may return a value, while `voidfunc` is the Y_ spelling for a procedure intended not to return a value. Both use the same procedure-body syntax and calling convention as `define`. `give` returns a value from a procedure declared with `define` or `dodef`. `when` starts a branch, `doit` starts its body, `else` is optional, and `done` closes it. `repeatwhile` starts a loop body with `execute`; `escape` exits a loop. Each loop has a safety limit of one million iterations.
 
 ## Typed numeric variables and counted loops
 
