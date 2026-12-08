@@ -33,14 +33,14 @@ if [ "$(cat "$output")" != "$expected" ]; then
     exit 1
 fi
 
-printf '%s\n' '!#integ fractional == 1.5' > "$source_file"
+printf '%s\n' 'dodef main() { !#integ fractional == 1.5; };' > "$source_file"
 if ./ylang "$source_file" > /dev/null 2>"$errors"; then
     echo "FAIL: !#integ accepted a fractional initializer" >&2
     exit 1
 fi
 grep -q '!#integ requires a finite whole number' "$errors"
 
-printf '%s\n' '!#decim invalid == "2.5"' > "$source_file"
+printf '%s\n' 'dodef main() { !#decim invalid == "2.5"; }; > "$source_file"
 if ./ylang "$source_file" > /dev/null 2>"$errors"; then
     echo "FAIL: !#decim accepted a string initializer" >&2
     exit 1
