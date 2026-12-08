@@ -67,4 +67,28 @@ if ./gyy --check "$source_file" >"$output" 2>"$errors"; then
 fi
 grep -q "unknown embedded entry 'not_an_entry.hly'" "$errors"
 
+cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
+ytdio_print("helper output")
+stash entered = ytdio_read("Helper input: ")
+writescrn >^ "Received: " .. entered
+EOF
+./gyy --check "$source_file"
+printf 'Ada\n' | ./ylang "$source_file" >"$output" 2>"$errors"
+expected="$(printf 'helper output\nHelper input: Received: Ada')"
+if [ "$(cat "$output")" != "$expected" ]; then
+    cat "$output"
+    cat "$errors" >&2
+    echo "FAIL: ytdio helper procedures did not work" >&2
+    exit 1
+fi
+
+cat > "$source_file" <<'EOF'
+!#entryuse <ytderr.hly>
+ytderr_print("helper diagnostic")
+EOF
+./gyy --check "$source_file"
+./ylang "$source_file" >"$output" 2>"$errors"
+grep -qx 'helper diagnostic' "$errors"
+
 echo "PASS: ytdio/ytderr entry gating, input syntax, and unknown-entry diagnostics"
