@@ -814,6 +814,8 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
                 expect(p, T_SEMI, "expected ';' after nested function declaration");
             else
                 match(p, T_SEMI); /* A top-level declaration ends at its closing brace. */
+        } else if (stmt && stmt->kind == S_ENTRYUSE) {
+            match(p, T_SEMI); /* Entry directives may stand alone on their own line. */
         } else if (!stmt || stmt->kind != S_IF) {
             if (!match(p, T_SEMI) &&
                 peek(p)->kind != T_RBRACE &&
