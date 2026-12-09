@@ -46,7 +46,8 @@ fi
 cat > "$tmp/missing_semicolon.ysrc" <<'Y_SOURCE'
 dodef main() {
     stat 0
-};
+    writescrn >^ "this must be separated";
+}
 Y_SOURCE
 if ./gyy --check "$tmp/missing_semicolon.ysrc" >/dev/null 2>&1; then
     echo "FAIL: missing semicolon was accepted" >&2
