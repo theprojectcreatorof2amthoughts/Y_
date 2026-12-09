@@ -650,6 +650,13 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             expect(p, T_LBRACE, "expected '{' after when condition");
             stmt->as.conditional.yes = parse_block(p, false);
             expect(p, T_RBRACE, "expected '}' after when body");
+            /* A semicolon is not a block terminator. Accept one here only as
+               an empty statement for older source files, so it cannot detach
+               an immediately following else from its when. */
+            if (peek(p)->kind == T_SEMI && p->at + 1 < p->count &&
+                p->items[p->at + 1].kind == T_NAME &&
+                strcmp(p->items[p->at + 1].text, "else") == 0)
+                ++p->at;
             if (match_keyword(p, "else")) {
                 expect(p, T_LBRACE, "expected '{' after else");
                 stmt->as.conditional.no = parse_block(p, false);
@@ -801,7 +808,30 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             break;
         }
         if (stmt) { *tail = stmt; tail = &stmt->next; }
-        expect(p, T_SEMI, "expected ';' after statement");
+
+        /* Semicolons terminate executable statements, not brace-delimited
+           declarations/control-flow blocks or entry-use directives. */
+        bool needs_semicolon = true;
+        if (stmt) {
+            switch (stmt->kind) {
+                case S_FUNCTION:
+                case S_IF:
+                case S_WHILE:
+                case S_LPDO:
+                case S_TRY:
+                case S_LABEL:
+                case S_ENTRYUSE:
+                case S_INCLUDE:
+                case S_EMBEDDED_INCLUDE:
+                case S_ADEQUIT:
+                    needs_semicolon = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (needs_semicolon)
+            expect(p, T_SEMI, "expected ';' after statement");
         if (p->at == before) {
             report_error(peek(p)->line, "parser made no progress");
             if (check_only) {

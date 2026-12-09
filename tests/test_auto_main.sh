@@ -21,30 +21,30 @@ run_case() {
 }
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 dodef helper() {
     writescrn >^ "helper called";
-};
+}
 dodef main() {
     writescrn >^ "dodef main called";
     helper();
-};
+}
 EOF
 run_case "$(printf 'dodef main called\nhelper called')"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 define main() {
     writescrn >^ "define main must not auto-run";
-};
+}
 EOF
 run_case ""
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 voidfunc main() {
     writescrn >^ "voidfunc main called";
-};
+}
 EOF
 run_case "voidfunc main called"
 
