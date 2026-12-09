@@ -11,7 +11,7 @@ dodef main() {
     };
     when ticks < 3 {
         oxy again;
-    } else {
+    }; else {
         stat 19;
     };
     stat ticks;

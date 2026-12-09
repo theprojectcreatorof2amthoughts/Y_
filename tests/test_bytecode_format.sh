@@ -16,7 +16,7 @@ lpdo(!#integ i == 1; i <= 5; i+) {
 define describe(value) {
     when value > 10 {
         give "large";
-    } else {
+    }; else {
         give "small";
     };
 };
