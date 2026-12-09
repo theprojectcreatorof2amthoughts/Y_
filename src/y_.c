@@ -133,7 +133,6 @@ static bool exception_pending;
 static Value pending_exception;
 static bool check_only;
 static bool auto_entry_enabled;
-static unsigned int parser_block_depth;
 static int requested_exit_status;
 static const char *active_path = "<input>";
 static const char *active_source;
@@ -580,7 +579,6 @@ static void synchronize_parser(Parser *p) {
 static Stmt *parse_block(Parser *p, bool stop_at_else);
 
 static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
-    ++parser_block_depth;
     Stmt *head = NULL, **tail = &head;
     while (peek(p)->kind != T_EOF && peek(p)->kind != T_RBRACE &&
            !(stop_at_else && keyword(p, "else")) &&
@@ -652,17 +650,18 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             expect(p, T_LBRACE, "expected '{' after when condition");
             stmt->as.conditional.yes = parse_block(p, false);
             expect(p, T_RBRACE, "expected '}' after when body");
-            bool when_terminated = match(p, T_SEMI);
+            /* A semicolon is not a block terminator. Accept one here only as
+               an empty statement for older source files, so it cannot detach
+               an immediately following else from its when. */
+            if (peek(p)->kind == T_SEMI && p->at + 1 < p->count &&
+                p->items[p->at + 1].kind == T_NAME &&
+                strcmp(p->items[p->at + 1].text, "else") == 0)
+                ++p->at;
             if (match_keyword(p, "else")) {
-                /* Accept the explicit '}; else' form and tolerate older '} else' fixtures. */
-                (void)when_terminated;
                 expect(p, T_LBRACE, "expected '{' after else");
                 stmt->as.conditional.no = parse_block(p, false);
                 expect(p, T_RBRACE, "expected '}' after else body");
-                when_terminated = false;
             }
-            if (!when_terminated)
-                expect(p, T_SEMI, "expected ';' after when/else block");
         } else if (match_keyword(p, "repeatwhile")) {
             stmt = new_stmt(S_WHILE, start.line, start.column);
             stmt->as.loop.condition = parse_expression(p, 1);
@@ -809,20 +808,31 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             break;
         }
         if (stmt) { *tail = stmt; tail = &stmt->next; }
-        if (stmt && stmt->kind == S_FUNCTION) {
-            if (parser_block_depth > 1)
-                expect(p, T_SEMI, "expected ';' after nested function declaration");
-            else
-                match(p, T_SEMI); /* A top-level declaration ends at its closing brace. */
-        } else if (stmt && stmt->kind == S_ENTRYUSE) {
-            match(p, T_SEMI); /* Entry directives may stand alone on their own line. */
-        } else if (!stmt || stmt->kind != S_IF) {
-            if (!match(p, T_SEMI) &&
-                peek(p)->kind != T_RBRACE &&
-                !(stop_at_else && keyword(p, "else")) &&
-                peek(p)->kind != T_EOF)
-                report_error_at(peek(p)->line, peek(p)->column, "expected ';' after statement");
+
+        /* Semicolons terminate executable statements, not brace-delimited
+           declarations/control-flow blocks or entry-use directives. */
+        bool needs_semicolon = true;
+        if (stmt) {
+            switch (stmt->kind) {
+                case S_FUNCTION:
+                case S_IF:
+                case S_WHILE:
+                case S_LPDO:
+                case S_TRY:
+                case S_LABEL:
+                case S_ENTRYUSE:
+                case S_INCLUDE:
+                case S_EMBEDDED_INCLUDE:
+                case S_ADEQUIT:
+                    needs_semicolon = false;
+                    break;
+                default:
+                    break;
+            }
         }
+        /* A final statement may end directly at its enclosing brace. */
+        if (needs_semicolon && peek(p)->kind != T_RBRACE)
+            expect(p, T_SEMI, "expected ';' after statement");
         if (p->at == before) {
             report_error(peek(p)->line, "parser made no progress");
             if (check_only) {
@@ -833,7 +843,6 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             break;
         }
     }
-    --parser_block_depth;
     return head;
 }
 
@@ -2662,7 +2671,6 @@ static bool run_source(const char *source, const char *path, Env *env) {
     active_path = path;
     active_source = source;
     Parser parser = { .path = path };
-    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
     if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
@@ -2819,7 +2827,6 @@ static int load_bytecode_file(const char *path) {
     failed = false; exception_pending = false; pending_exception = nil_value();
     check_only = false; next_expr_id = 0; next_stmt_id = 0;
     Parser parser = { .path = path };
-    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
     if (!failed && peek(&parser)->kind != T_EOF)
@@ -2874,7 +2881,6 @@ static int compile_bytecode_file(const char *source_path, const char *output_pat
     failed = false; exception_pending = false; pending_exception = nil_value();
     check_only = true; next_expr_id = 0; next_stmt_id = 0;
     Parser parser = { .path = source_path };
-    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
     if (!failed && peek(&parser)->kind != T_EOF)

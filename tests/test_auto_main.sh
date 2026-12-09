@@ -21,31 +21,44 @@ run_case() {
 }
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 dodef helper() {
     writescrn >^ "helper called";
-};
+}
 dodef main() {
     writescrn >^ "dodef main called";
     helper();
-};
+}
 EOF
 run_case "$(printf 'dodef main called\nhelper called')"
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 define main() {
     writescrn >^ "define main must not auto-run";
-};
+}
 EOF
 run_case ""
 
 cat > "$source_file" <<'EOF'
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 voidfunc main() {
     writescrn >^ "voidfunc main called";
-};
+}
 EOF
 run_case "voidfunc main called"
 
-echo "PASS: dodef and voidfunc main auto-run; define main does not"
+cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
+dodef main() {
+    stash allowed = yes;
+    when allowed == yes {
+        writescrn >^ "when branch";
+    } else {
+        writescrn >^ "else branch";
+    }
+}
+EOF
+run_case "when branch"
+
+echo "PASS: dodef and voidfunc main auto-run; define main does not; when/else blocks need no trailing semicolons"
