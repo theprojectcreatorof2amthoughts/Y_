@@ -2,7 +2,7 @@ name: Y_ build and compiler tests
 
 on:
   push:
-    branches: [main, feature/entryuse-ytdio-ytderr, fix/gyy-dodef-brace-functions]
+    branches: [main, feature/entryuse-ytdio-ytderr, fix/gyy-dodef-brace-functions, fix/block-declaration-semicolons]
   pull_request:
     branches: [main, feature/entryuse-ytdio-ytderr]
 
@@ -44,6 +44,8 @@ jobs:
         run: make test-voidfunc
       - name: Test automatic main entry behavior
         run: make test-auto-main
+      - name: Test block syntax and declaration terminators
+        run: make test-block-syntax
       - name: Test labels, jumps, and exit status
         run: make test-oxy-stat
       - name: Test system include and runtime installation

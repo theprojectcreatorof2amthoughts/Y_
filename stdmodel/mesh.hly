@@ -39,7 +39,7 @@ define model_triangle_mesh_index_count(triangle_count) {
 define model_ngon_triangle_count(vertex_count) {
     when vertex_count < 3 {
         give 0;
-    } else {
+    }; else {
         give vertex_count - 2;
     };
 };

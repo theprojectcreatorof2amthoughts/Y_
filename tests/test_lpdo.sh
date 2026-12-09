@@ -60,7 +60,7 @@ when val > n {
     lpdo(val > n; val-) {
         writescrn >^ val;
     };
-} else {
+}; else {
     errstate <^ "Error: /:val:/ is not bigger than /:n:/!";
 };
 };

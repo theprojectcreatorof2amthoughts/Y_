@@ -30,7 +30,7 @@ writescrn >^ resume(gen);
 define choose(value) {
     when value > 0 {
         yield value;
-    } else {
+    }; else {
         yield 0;
     };
     give 1;
@@ -45,7 +45,7 @@ define nested_flow(limit) {
         when i == 1 {
             i = i + 1;
             yield i;
-        } else {
+        }; else {
             yield i;
         };
         i = i + 1;

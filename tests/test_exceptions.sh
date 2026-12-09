@@ -11,7 +11,7 @@ stash outcome = "not-caught";
 attempt {
     when yes {
         raise("expected failure");
-    } else {
+    }; else {
         writescrn >^ "wrong branch";
     };
     writescrn >^ "unreachable";

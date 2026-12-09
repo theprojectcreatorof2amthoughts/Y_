@@ -11,7 +11,7 @@ writescrn >^ "Rounded area: " .. tostring(round(area));
 define classify(score) {
     when score >= 90 {
         give "excellent";
-    } else {
+    }; else {
         give "keep practicing";
     };
 };

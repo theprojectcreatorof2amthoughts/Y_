@@ -205,7 +205,7 @@ $# Validation and assertion helpers return a boolean-like Y_ value to the caller
 define ytderr_assert(condition, message) {
     when condition {
         give yes;
-    } else {
+    }; else {
         ytderr_error(message);
         give no;
     };
@@ -213,7 +213,7 @@ define ytderr_assert(condition, message) {
 define ytderr_require(condition, message) {
     when condition {
         give yes;
-    } else {
+    }; else {
         ytderr_fatal(message);
         give no;
     };
@@ -221,7 +221,7 @@ define ytderr_require(condition, message) {
 define ytderr_check_nonempty(value, label) {
     when length(tostring(value)) > 0 {
         give yes;
-    } else {
+    }; else {
         ytderr_empty(label);
         give no;
     };
@@ -229,7 +229,7 @@ define ytderr_check_nonempty(value, label) {
 define ytderr_check_equal(expected, actual, label) {
     when expected == actual {
         give yes;
-    } else {
+    }; else {
         ytderr_expected(label .. " = " .. tostring(expected), actual);
         give no;
     };
@@ -237,7 +237,7 @@ define ytderr_check_equal(expected, actual, label) {
 define ytderr_check_not_equal(first, second, label) {
     when first ~= second {
         give yes;
-    } else {
+    }; else {
         ytderr_invalid(label, first);
         give no;
     };
@@ -246,17 +246,17 @@ define ytderr_check_present(value, label) {
     when value == void {
         ytderr_missing(label);
         give no;
-    } else {
+    }; else {
         give yes;
     };
 };
 define ytderr_check_choice(value, first, second, label) {
     when value == first {
         give yes;
-    } else {
+    }; else {
         when value == second {
             give yes;
-        } else {
+        }; else {
             ytderr_invalid(label, value);
             give no;
         };
@@ -265,13 +265,13 @@ define ytderr_check_choice(value, first, second, label) {
 define ytderr_check_choice_three(value, first, second, third, label) {
     when value == first {
         give yes;
-    } else {
+    }; else {
         when value == second {
             give yes;
-        } else {
+        }; else {
             when value == third {
                 give yes;
-            } else {
+            }; else {
                 ytderr_invalid(label, value);
                 give no;
             };
@@ -281,7 +281,7 @@ define ytderr_check_choice_three(value, first, second, third, label) {
 define ytderr_check_range_min(value, minimum, label) {
     when value >= minimum {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, value);
         give no;
     };
@@ -289,7 +289,7 @@ define ytderr_check_range_min(value, minimum, label) {
 define ytderr_check_range_max(value, maximum, label) {
     when value <= maximum {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, value);
         give no;
     };
@@ -297,7 +297,7 @@ define ytderr_check_range_max(value, maximum, label) {
 define ytderr_check_range(value, minimum, maximum, label) {
     when value >= minimum both value <= maximum {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, value);
         give no;
     };
@@ -305,7 +305,7 @@ define ytderr_check_range(value, minimum, maximum, label) {
 define ytderr_check_positive(value, label) {
     when value > 0 {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, value);
         give no;
     };
@@ -313,7 +313,7 @@ define ytderr_check_positive(value, label) {
 define ytderr_check_nonnegative(value, label) {
     when value >= 0 {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, value);
         give no;
     };
@@ -321,7 +321,7 @@ define ytderr_check_nonnegative(value, label) {
 define ytderr_check_length_min(value, minimum, label) {
     when length(tostring(value)) >= minimum {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, length(tostring(value)));
         give no;
     };
@@ -329,7 +329,7 @@ define ytderr_check_length_min(value, minimum, label) {
 define ytderr_check_length_max(value, maximum, label) {
     when length(tostring(value)) <= maximum {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, length(tostring(value)));
         give no;
     };
@@ -337,7 +337,7 @@ define ytderr_check_length_max(value, maximum, label) {
 define ytderr_check_length(value, minimum, maximum, label) {
     when length(tostring(value)) >= minimum both length(tostring(value)) <= maximum {
         give yes;
-    } else {
+    }; else {
         ytderr_out_of_range(label, length(tostring(value)));
         give no;
     };
@@ -345,7 +345,7 @@ define ytderr_check_length(value, minimum, maximum, label) {
 define ytderr_check_prefix(value, prefix, label) {
     when startswith(tostring(value), tostring(prefix)) {
         give yes;
-    } else {
+    }; else {
         ytderr_invalid(label, value);
         give no;
     };
@@ -353,7 +353,7 @@ define ytderr_check_prefix(value, prefix, label) {
 define ytderr_check_truthy(value, label) {
     when value {
         give yes;
-    } else {
+    }; else {
         ytderr_error(label);
         give no;
     };
@@ -362,7 +362,7 @@ define ytderr_check_false(value, label) {
     when value {
         ytderr_error(label);
         give no;
-    } else {
+    }; else {
         give yes;
     };
 };

@@ -42,10 +42,10 @@ define ytdio_confirm(prompt) {
     stash answer = lower(!#inptype prompt);
     when answer == "y" both yes {
         give yes;
-    } else {
+    }; else {
         when answer == "yes" {
             give yes;
-        } else {
+        }; else {
             give no;
         };
     };
@@ -75,7 +75,7 @@ define ytdio_read_with_default(prompt, fallback) {
     stash result = !#inptype prompt;
     when length(result) == 0 {
         give fallback;
-    } else {
+    }; else {
         give result;
     };
 };
@@ -84,16 +84,16 @@ define ytdio_read_yes_no(prompt) {
     stash answer = lower(!#inptype prompt);
     when answer == "yes" {
         give yes;
-    } else {
+    }; else {
         when answer == "y" {
             give yes;
-        } else {
+        }; else {
             when answer == "no" {
                 give no;
-            } else {
+            }; else {
                 when answer == "n" {
                     give no;
-                } else {
+                }; else {
                     give void;
                 };
             };
@@ -376,10 +376,10 @@ define ytdio_read_choice(prompt, first, second) {
     stash answer = ytdio_read(prompt);
     when answer == tostring(first) {
         give first;
-    } else {
+    }; else {
         when answer == tostring(second) {
             give second;
-        } else {
+        }; else {
             give void;
         };
     };
@@ -388,13 +388,13 @@ define ytdio_read_choice_three(prompt, first, second, third) {
     stash answer = ytdio_read(prompt);
     when answer == tostring(first) {
         give first;
-    } else {
+    }; else {
         when answer == tostring(second) {
             give second;
-        } else {
+        }; else {
             when answer == tostring(third) {
                 give third;
-            } else {
+            }; else {
                 give void;
             };
         };
@@ -459,7 +459,7 @@ define ytdio_confirm_or_message(prompt, accepted_message, rejected_message) {
     stash answer = ytdio_read_yes_no_required(prompt);
     when answer {
         writescrn >^ tostring(accepted_message);
-    } else {
+    }; else {
         writescrn >^ tostring(rejected_message);
     };
     give answer;
