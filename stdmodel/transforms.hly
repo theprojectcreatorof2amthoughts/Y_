@@ -32,7 +32,7 @@ define model_point_scale_about_pivot(point, pivot, amount) {
 define model_remap(value, input_start, input_end, output_start, output_end) {
     when input_end == input_start {
         give output_start;
-    } else {
+    }; else {
         give output_start + (value - input_start) * (output_end - output_start) / (input_end - input_start);
     };
 };
@@ -40,10 +40,10 @@ define model_remap(value, input_start, input_end, output_start, output_end) {
 define model_clamp(value, low, high) {
     when value < low {
         give low;
-    } else {
+    }; else {
         when value > high {
             give high;
-        } else {
+        }; else {
             give value;
         };
     };

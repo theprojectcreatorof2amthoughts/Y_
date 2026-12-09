@@ -1,7 +1,7 @@
 define math_min(left, right) {
     when left < right {
         give left;
-    } else {
+    }; else {
         give right;
     };
 };
@@ -9,7 +9,7 @@ define math_min(left, right) {
 define math_max(left, right) {
     when left > right {
         give left;
-    } else {
+    }; else {
         give right;
     };
 };
@@ -17,10 +17,10 @@ define math_max(left, right) {
 define math_clamp(value, low, high) {
     when value < low {
         give low;
-    } else {
+    }; else {
         when value > high {
             give high;
-        } else {
+        }; else {
             give value;
         };
     };
@@ -29,10 +29,10 @@ define math_clamp(value, low, high) {
 define math_sign(value) {
     when value < 0 {
         give -1;
-    } else {
+    }; else {
         when value > 0 {
             give 1;
-        } else {
+        }; else {
             give 0;
         };
     };
