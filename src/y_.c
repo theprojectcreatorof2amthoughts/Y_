@@ -133,6 +133,7 @@ static bool exception_pending;
 static Value pending_exception;
 static bool check_only;
 static bool auto_entry_enabled;
+static unsigned int parser_block_depth;
 static int requested_exit_status;
 static const char *active_path = "<input>";
 static const char *active_source;
@@ -579,6 +580,7 @@ static void synchronize_parser(Parser *p) {
 static Stmt *parse_block(Parser *p, bool stop_at_else);
 
 static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
+    ++parser_block_depth;
     Stmt *head = NULL, **tail = &head;
     while (peek(p)->kind != T_EOF && peek(p)->kind != T_RBRACE &&
            !(stop_at_else && keyword(p, "else")) &&
@@ -831,8 +833,14 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             }
         }
         /* A final statement may end directly at its enclosing brace. */
-        if (needs_semicolon && peek(p)->kind != T_RBRACE)
+        if (stmt && stmt->kind == S_FUNCTION) {
+            if (parser_block_depth > 1)
+                expect(p, T_SEMI, "expected ';' after nested function declaration");
+            else
+                match(p, T_SEMI);
+        } else if (needs_semicolon && peek(p)->kind != T_RBRACE) {
             expect(p, T_SEMI, "expected ';' after statement");
+        }
         if (p->at == before) {
             report_error(peek(p)->line, "parser made no progress");
             if (check_only) {
@@ -843,6 +851,7 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             break;
         }
     }
+    --parser_block_depth;
     return head;
 }
 
@@ -2671,6 +2680,7 @@ static bool run_source(const char *source, const char *path, Env *env) {
     active_path = path;
     active_source = source;
     Parser parser = { .path = path };
+    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *program = (!failed || check_only) ? parse_block(&parser, false) : NULL;
     if ((!failed || check_only) && peek(&parser)->kind != T_EOF) report_error_at(peek(&parser)->line, peek(&parser)->column, "unexpected trailing input");
@@ -2827,6 +2837,7 @@ static int load_bytecode_file(const char *path) {
     failed = false; exception_pending = false; pending_exception = nil_value();
     check_only = false; next_expr_id = 0; next_stmt_id = 0;
     Parser parser = { .path = path };
+    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
     if (!failed && peek(&parser)->kind != T_EOF)
@@ -2881,6 +2892,7 @@ static int compile_bytecode_file(const char *source_path, const char *output_pat
     failed = false; exception_pending = false; pending_exception = nil_value();
     check_only = true; next_expr_id = 0; next_stmt_id = 0;
     Parser parser = { .path = source_path };
+    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
     if (!failed && peek(&parser)->kind != T_EOF)
