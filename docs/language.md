@@ -1,27 +1,27 @@
 # Y_ Language Guide
 
-Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`; statements can be separated by newlines or semicolons. Comments begin with `$#` and continue to the end of the line. The earlier `##` comment form remains accepted for compatibility.
+Y_ is an interpreted language with its own vocabulary. Source files use `.ysrc`. Ordinary statements end with semicolons; function declarations and brace-delimited control-flow blocks end with `}` and do not take a trailing semicolon. Entry directives such as `!#entryuse` are written without a trailing semicolon. Comments begin with `$#` and continue to the end of the line. The earlier `##` comment form remains accepted for compatibility.
 
 ## Values and variables
 
 The runtime has numbers, strings, booleans (`yes` and `no`), `void`, procedures, allocated memory buffers, fixed-size arrays, dynamic lists, string-keyed tables, and coroutines.
 
 ```y_
-!#entryuse <ytdio.hly>;
+!#entryuse <ytdio.hly>
 dodef classify(score) {
     when score >= 90 {
         give "excellent";
     } else {
         give "keep going";
-    };
-};
+    }
+}
 
 dodef main() {
     stash attempts = 3;
     repeatwhile attempts > 0 {
         writescrn >^ classify(95);
         attempts = attempts - 1;
-    };
+    }
 };
 ```
 
@@ -46,7 +46,7 @@ repeatwhile attempts > 0 execute
 done
 ```
 
-`dodef procedure_name(...) { ... };` declares a procedure with positional parameters and closures over its defining environment. `voidfunc` declares a procedure intended not to return a value. `dodef main() { ... };` and `voidfunc main() { ... };` are automatic entry points. Function bodies and executable statements use braces and mandatory semicolons. `when condition { ... } else { ... };` selects a branch. `repeatwhile condition { ... };` repeats while its condition is true. `give` returns a value, `escape` exits a loop, and `stat integer;` sets the process exit status to an integer from 0 through 255. Ordinary executable statements must be inside a function; top-level code is reserved for declarations and imports.
+`dodef procedure_name(...) { ... }` declares a procedure with positional parameters and closures over its defining environment. `voidfunc` declares a procedure intended not to return a value. `dodef main() { ... }` and `voidfunc main() { ... }` are automatic entry points. Function bodies use braces; ordinary statements inside them require semicolons. `when condition { ... } else { ... }` selects a branch. `repeatwhile condition { ... }` repeats while its condition is true. `give` returns a value, `escape` exits a loop, and `stat integer;` sets the process exit status to an integer from 0 through 255. Ordinary executable statements must be inside a function; top-level code is reserved for declarations and imports.
 
 ## Typed numeric variables and counted loops
 
