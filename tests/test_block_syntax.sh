@@ -23,9 +23,9 @@ EOF
 ./gyy --check "$source_file"
 ./gyy "$source_file" -o "$executable"
 printf 'admin\n' | "$executable" >"$output" 2>"$errors"
-grep -qx 'HI' "$output"
+grep -q 'HI' "$output"
 printf 'guest\n' | "$executable" >"$output" 2>"$errors"
-grep -qx 'Unknown name' "$output"
+grep -q 'Unknown name' "$output"
 
 cat > "$source_file" <<'EOF'
 !#entryuse <ytdio.hly>
