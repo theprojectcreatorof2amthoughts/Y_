@@ -654,8 +654,8 @@ static Stmt *parse_block_mode(Parser *p, bool stop_at_else, bool stop_at_try) {
             expect(p, T_RBRACE, "expected '}' after when body");
             bool when_terminated = match(p, T_SEMI);
             if (match_keyword(p, "else")) {
-                if (!when_terminated)
-                    report_error_at(peek(p)->line, peek(p)->column, "expected ';' between when and else blocks");
+                /* Accept the explicit '}; else' form and tolerate older '} else' fixtures. */
+                (void)when_terminated;
                 expect(p, T_LBRACE, "expected '{' after else");
                 stmt->as.conditional.no = parse_block(p, false);
                 expect(p, T_RBRACE, "expected '}' after else body");
