@@ -2819,6 +2819,7 @@ static int load_bytecode_file(const char *path) {
     failed = false; exception_pending = false; pending_exception = nil_value();
     check_only = false; next_expr_id = 0; next_stmt_id = 0;
     Parser parser = { .path = path };
+    parser_block_depth = 0;
     tokenize(&parser, source);
     Stmt *statements = (!failed) ? parse_block(&parser, false) : NULL;
     if (!failed && peek(&parser)->kind != T_EOF)
