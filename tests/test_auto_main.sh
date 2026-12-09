@@ -48,4 +48,17 @@ voidfunc main() {
 EOF
 run_case "voidfunc main called"
 
-echo "PASS: dodef and voidfunc main auto-run; define main does not"
+cat > "$source_file" <<'EOF'
+!#entryuse <ytdio.hly>
+dodef main() {
+    stash allowed = yes;
+    when allowed == yes {
+        writescrn >^ "when branch";
+    } else {
+        writescrn >^ "else branch";
+    }
+}
+EOF
+run_case "when branch"
+
+echo "PASS: dodef and voidfunc main auto-run; define main does not; when/else blocks need no trailing semicolons"
