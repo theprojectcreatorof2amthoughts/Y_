@@ -11,7 +11,7 @@ cat > "$source_file" <<'EOF'
 dodef main() {
     define helper() {
         writescrn >^ "bare-call-ok";
-    }
+    };
     helper;
 }
 EOF
