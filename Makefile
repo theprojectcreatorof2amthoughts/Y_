@@ -7,6 +7,10 @@ Y_INCLUDE_DIR ?= $(PREFIX)/yinclude
 Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
 Y_RUNTIME_INCLUDE_DIR ?= $(PREFIX)/include/y_
 
+.PHONY: test-bare-function-call
+ test-bare-function-call: ylang gyy
+	sh tests/test_bare_function_call.sh
+
 .PHONY: all clean libraries runtime FORCE test-block-syntax test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse test-voidfunc test-auto-main test-oxy-stat install
 
 LIBRARY_FILES := $(shell find . -type f -name '*.hly' -not -path './.git/*' -not -path './build/*' | LC_ALL=C sort)
