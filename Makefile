@@ -8,7 +8,7 @@ Y_RUNTIME_DIR ?= $(PREFIX)/ylib/runtime
 Y_RUNTIME_INCLUDE_DIR ?= $(PREFIX)/include/y_
 
 .PHONY: test-bare-function-call
- test-bare-function-call: ylang gyy
+test-bare-function-call: ylang gyy
 	sh tests/test_bare_function_call.sh
 
 .PHONY: all clean libraries runtime FORCE test-block-syntax test-install test-diagnostics test-timeo test-lpdo test-file-io test-collections test-exceptions test-modules test-bytecode test-coroutines test-bytecode-format test-entryuse test-voidfunc test-auto-main test-oxy-stat install
