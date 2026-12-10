@@ -44,6 +44,8 @@ jobs:
         run: make test-voidfunc
       - name: Test automatic main entry behavior
         run: make test-auto-main
+      - name: Test bare zero-argument function calls
+        run: make test-bare-function-call
       - name: Test block syntax and declaration terminators
         run: make test-block-syntax
       - name: Test labels, jumps, and exit status
